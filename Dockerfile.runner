@@ -1,0 +1,4 @@
+FROM python:3.11-slim
+RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin runner
+WORKDIR /work
+USER 10001:10001
