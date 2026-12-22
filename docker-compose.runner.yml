@@ -7,13 +7,12 @@ services:
     environment:
       RUNNER_API_TOKEN: ${RUNNER_API_TOKEN:?set a long random token}
       RUNNER_DATA: /srv/frank-runner
-      PROJECT_MEMORY: 256m
-      PROJECT_CPU: 0.5
-      PROJECT_PIDS: 128
+      PROJECT_MEMORY: ${PROJECT_MEMORY:-256m}
+      PROJECT_CPU: ${PROJECT_CPU:-0.5}
+      PROJECT_PIDS: ${PROJECT_PIDS:-128}
     volumes:
-      - runner_data:/srv/frank-runner
+      - /srv/frank-runner:/srv/frank-runner
       - /var/run/docker.sock:/var/run/docker.sock
     ports:
       - "127.0.0.1:8081:8081"
-volumes:
-  runner_data:
+

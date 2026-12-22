@@ -1,47 +1,20 @@
-<!doctype html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<script src="https://telegram.org/js/telegram-web-app.js"></script><title>Frank Hosting</title>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><script src="https://telegram.org/js/telegram-web-app.js"></script><title>FRANK HOSTING PRO</title>
 <style>
-*{box-sizing:border-box}body{margin:0;padding:16px;font-family:system-ui;color:#fff;background:#1b1145;min-height:100vh}
-h1{font-size:22px;margin:4px 0 14px}h2{font-size:17px;margin:22px 0 8px}
-.live{padding:18px;border-radius:20px;background:linear-gradient(120deg,#ff3d81,#7b4dff 55%,#00b8d9)}
-.live b{font-size:42px;display:block}
-.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-button,label{flex:1;border:0;border-radius:12px;padding:12px;font:700 14px system-ui;color:#fff;text-align:center;cursor:pointer;background:#2979ff}
-.g{background:#00a862}.r{background:#e5294e}.y{background:#ffb300;color:#221500}.p{background:#8e44ff}
-.card{background:#2a1c66;border-radius:16px;padding:14px;margin-top:10px;border-left:6px solid #8a86b8}
-.running{border-color:#19e68c}.crashed{border-color:#ff4d6d}
-pre{background:#0c0724;padding:10px;border-radius:10px;overflow:auto;max-height:240px;font-size:11px;white-space:pre-wrap}
-#msg{margin-top:10px;font-weight:700}input{display:none}
-</style></head><body>
-<h1>👑 Frank Hacker Hosting</h1>
-<div class="live">Live bots<b id="live">0</b><span id="total"></span></div>
-<div class="row">
-<label class="g">🐍 Single .py<input type="file" accept=".py" onchange="up(this)"></label>
-<label class="p">📦 ZIP project<input type="file" accept=".zip" onchange="up(this)"></label></div>
-<div class="row"><button class="y" onclick="check()">✅ Hosting check</button><button onclick="load()">🔄 Refresh</button></div>
-<div id="msg" role="status"></div>
-<div id="me" class="card"></div>
-<h2>My projects</h2><div id="list">Loading…</div>
-<pre id="logs" hidden></pre>
+:root{color-scheme:dark;--bg:#090b1b;--panel:#151936;--muted:#a9afd0;--line:#30365f;--pink:#ff4da6;--blue:#5b8cff;--green:#22d3a6}*{box-sizing:border-box}body{margin:0;padding:18px 15px 36px;font-family:Inter,system-ui,sans-serif;color:#fff;background:radial-gradient(circle at 5% 0,#382064 0,transparent 36%),radial-gradient(circle at 100% 15%,#123d65 0,transparent 34%),var(--bg);min-height:100vh}.wrap{max-width:760px;margin:auto}.top{display:flex;align-items:center;justify-content:space-between;margin:4px 2px 18px}.brand{font-weight:900;letter-spacing:.4px}.brand small{display:block;color:var(--muted);font-size:11px;letter-spacing:2px;margin-top:3px}.pill{font-size:11px;color:#9ef4d8;border:1px solid #237d6a;background:#0e332e;padding:7px 10px;border-radius:30px}.hero{padding:20px;border:1px solid #ffffff20;border-radius:24px;background:linear-gradient(120deg,#7736a9e8,#254f9ee8 58%,#0d9a9a);box-shadow:0 18px 55px #0007}.hero .eyebrow{font-size:11px;letter-spacing:2px;opacity:.8}.hero h1{font-size:25px;margin:7px 0}.hero p{font-size:12px;opacity:.85;margin:0}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:12px 0 20px}.stat{background:#171c3b;border:1px solid var(--line);border-radius:16px;padding:13px}.stat b{font-size:23px;display:block}.stat span{font-size:10px;color:var(--muted)}.section{font-size:14px;margin:21px 2px 10px}.upload{display:grid;grid-template-columns:1fr 1fr;gap:9px}.upload label,.action{border:0;border-radius:13px;padding:13px 10px;text-align:center;font-weight:750;color:#fff;background:linear-gradient(120deg,#7b49e8,#397ce9);cursor:pointer}.upload label:nth-child(2){background:linear-gradient(120deg,#d13e9c,#813fe2)}input{display:none}.toolbar{display:flex;gap:9px;margin-top:10px}.toolbar button{flex:1}.action{background:#26345f;border:1px solid #435080}.action.green{background:linear-gradient(120deg,#078c77,#18b98e)}.action.red{background:linear-gradient(120deg,#b52c58,#e64b68)}.action.purple{background:linear-gradient(120deg,#713ad5,#a13fc0)}.card{background:linear-gradient(145deg,#191e40,#12162f);border:1px solid var(--line);border-radius:18px;padding:14px;margin:9px 0}.cardhead{display:flex;align-items:center;justify-content:space-between;gap:10px}.name{font-weight:800;overflow-wrap:anywhere}.status{font-size:10px;border-radius:30px;padding:5px 8px;background:#343958;color:#dce2ff}.status.running{background:#104d42;color:#91f5d8}.status.crashed{background:#542033;color:#ff9cb6}.meta{font-size:11px;color:var(--muted);margin:8px 0 11px}.buttons{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}.buttons button{padding:10px 4px;font-size:11px}.message{font-size:12px;min-height:19px;color:#b9c6ff;margin:12px 2px}.logs{background:#050713;border:1px solid #272d51;border-radius:14px;padding:12px;white-space:pre-wrap;overflow:auto;max-height:260px;font:11px ui-monospace,monospace;color:#a8f4d5}.foot{text-align:center;color:#737da9;font-size:10px;margin-top:24px}@media(max-width:360px){.buttons{grid-template-columns:repeat(2,1fr)}.stats{gap:6px}.stat{padding:10px}}
+.brand{font-size:18px;color:#ffd36b}.hero{background:linear-gradient(125deg,#8b2fd6,#2f6bff 40%,#ff3d9a 75%,#ffb52e)}.stat:nth-child(1){background:linear-gradient(145deg,#0f8f74,#14473f)}.stat:nth-child(2){background:linear-gradient(145deg,#4757e8,#252b6e)}.stat:nth-child(3){background:linear-gradient(145deg,#d0468f,#5c2250)}.stat span{color:#fff}.card{border:1px solid #a866ff88;background:linear-gradient(145deg,#2a1c52,#14244a)}.section{color:#ffd36b}
+</style></head><body><main class="wrap"><header class="top"><div class="brand">👑 FRANK HOSTING <small>POWERED BY FRANK HACKER</small></div><div class="pill">● PRO PANEL</div></header>
+<section class="hero"><div class="eyebrow">YOUR PYTHON CLOUD WORKSPACE</div><h1>Host. Manage. Grow. 🚀</h1><p>Manage your Python projects from one premium dashboard.</p></section>
+<div class="stats"><div class="stat"><b id="live">0</b><span>RUNNING</span></div><div class="stat"><b id="total">0</b><span>MY PROJECTS</span></div><div class="stat"><b id="limit">2</b><span>PROJECT LIMIT</span></div></div>
+<div class="section">⚡ Upload a project</div><div class="upload"><label>🐍 Upload .PY<input type="file" accept=".py" onchange="up(this)"></label><label>📦 Upload .ZIP<input type="file" accept=".zip" onchange="up(this)"></label></div>
+<div class="toolbar"><button class="action green" onclick="check()">✓ Server Check</button><button class="action" onclick="load()">↻ Refresh</button></div><div id="msg" class="message" role="status"></div>
+<div class="section">📂 My hosted projects</div><div id="list">Loading projects…</div><div class="section">📋 Project output</div><pre id="logs" class="logs">Select Logs on a project to view output.</pre><div class="foot">FRANK HOSTING BOT ❤️ · SECURE PROJECT DASHBOARD</div></main>
 <script>
-const tg=window.Telegram.WebApp;tg.ready();tg.expand();
-const $=i=>document.getElementById(i),say=t=>$('msg').textContent=t;
-const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
-async function api(url,opt={}){opt.headers={'X-Telegram-Init-Data':tg.initData};
- const r=await fetch(url,opt),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||'Server error '+r.status);return d}
-async function load(){try{const {projects:p}=await api('/api/projects');
- $('live').textContent=p.filter(x=>x.status=='running').length;$('total').textContent='कुल projects: '+p.length;
- $('list').innerHTML=p.map(x=>`<div class="card ${x.status}"><b>${esc(x.name)}</b> (${x.status})<div class="row">
- <button class="g" onclick="act('${x.project_id}','start')">▶ Start</button><button class="r" onclick="act('${x.project_id}','stop')">⏹ Stop</button>
- <button onclick="act('${x.project_id}','restart')">🔄 Restart</button></div><div class="row">
- <button class="p" onclick="act('${x.project_id}','logs')">📋 Logs</button><button class="r" onclick="del('${x.project_id}')">🗑 Delete</button></div></div>`).join('')
- ||'अभी कोई project नहीं। ऊपर से file upload करें।'}catch(e){say('❌ '+e.message);$('list').textContent=''}}
-async function act(id,a){try{say('⏳ …');const d=await api(`/api/projects/${id}/${a}`,{method:'POST'});
- if(a=='logs'){$('logs').hidden=false;$('logs').textContent=d.result;$('logs').scrollIntoView();say('')}else say('✅ '+d.result);load()}catch(e){say('❌ '+e.message)}}
-function del(id){tg.showConfirm('पक्का delete करना है?',ok=>ok&&act(id,'delete'))}
-async function up(i){if(!i.files[0])return;const f=new FormData();f.append('file',i.files[0]);
- try{say('⏳ Upload हो रहा है…');await api('/api/upload',{method:'POST',body:f});say('✅ Upload हो गया। Start दबाएँ।');load()}catch(e){say('❌ '+e.message)}i.value=''}
-async function check(){try{say('⏳ …');say((await api('/api/check')).message)}catch(e){say('❌ '+e.message)}}
-api('/api/me').then(d=>$('me').textContent=d.stats?`👑 Owner • Users: ${d.stats.users} • Projects: ${d.stats.projects}`:`👤 आपका ID: ${d.id}`).catch(e=>say('❌ '+e.message));
-load();setInterval(load,15000);
+const tg=window.Telegram.WebApp;tg.ready();tg.expand();const $=id=>document.getElementById(id);const say=t=>$('msg').textContent=t;const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(url,opt={}){opt.headers={...(opt.headers||{}),'X-Telegram-Init-Data':tg.initData};const r=await fetch(url,opt);const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||`Server error ${r.status}`);return d}
+async function load(){try{const {projects:p}=await api('/api/projects');$('live').textContent=p.filter(x=>x.status==='running').length;$('total').textContent=p.length;$('list').innerHTML=p.map(x=>`<article class="card"><div class="cardhead"><div class="name">${esc(x.name)}</div><span class="status ${esc(x.status)}">${esc(x.status).toUpperCase()}</span></div><div class="meta">ID: ${esc(x.project_id)} · Entry: ${esc(x.main_file)}</div><div class="buttons"><button class="action green" onclick="act('${esc(x.project_id)}','start')">▶ Start</button><button class="action red" onclick="act('${esc(x.project_id)}','stop')">■ Stop</button><button class="action" onclick="act('${esc(x.project_id)}','restart')">↻ Restart</button><button class="action purple" onclick="act('${esc(x.project_id)}','logs')">Logs</button></div><div class="toolbar"><button class="action red" onclick="del('${esc(x.project_id)}')">🗑 Delete project</button></div></article>`).join('')||'<div class="card">No projects yet. Upload a Python file or ZIP to get started.</div>'}catch(e){say('❌ '+e.message);$('list').textContent='Could not load projects.'}}
+async function act(id,a){try{say('Working…');const d=await api(`/api/projects/${id}/${a}`,{method:'POST'});if(a==='logs')$('logs').textContent=d.result||'No logs available';else say('✓ '+d.result);await load()}catch(e){say('❌ '+e.message)}}
+function del(id){tg.showConfirm('Permanently delete this project and its files?',ok=>ok&&act(id,'delete'))}
+async function up(i){if(!i.files[0])return;const f=new FormData();f.append('file',i.files[0]);try{say('Uploading…');const d=await api('/api/upload',{method:'POST',body:f});say('✓ Uploaded · Project ID '+d.id);await load()}catch(e){say('❌ '+e.message)}i.value=''}
+async function check(){try{say((await api('/api/check')).message)}catch(e){say('❌ '+e.message)}}load();setInterval(load,20000);
 </script></body></html>
