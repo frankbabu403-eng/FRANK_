@@ -105,20 +105,22 @@ class LocalRunner:
         d = self._dir(pid)
         marker = d / ".main"
         if not marker.is_file():
-            raise RuntimeError("Project files नहीं मिलीं।")
+            raise RuntimeError("Project files not found.")
         main = (d / marker.read_text().strip()).resolve()
         if not main.is_relative_to(d.resolve()) or not main.is_file():
-            raise RuntimeError("Startup file invalid है।")
+            raise RuntimeError("Invalid startup file.")
         req = main.parent / "requirements.txt"
         script = (
             'if [ -f "$1" ]; then "$0" -m pip install -q --target .deps -r "$1" || exit 1; fi; '
             'exec "$0" -u "$2"'
         )
+        from database import Database
+        extra = Database().list_env_full(uid, pid)
         with open(d / ".log", "ab") as log:
             p = subprocess.Popen(
                 ["sh", "-c", script, sys.executable, str(req) if req.is_file() else "", str(main)],
                 cwd=str(d),
-                env=self._env(d),
+                env=self._env(d, extra),
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,

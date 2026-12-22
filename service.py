@@ -1,50 +1,67 @@
 import asyncio
+import os
+from urllib.parse import urlsplit
+import httpx
 import uvicorn
-from telegram import BotCommand, MenuButtonWebApp, WebAppInfo
-from config import PORT, MINI_APP_URL, OWNER_ID
+from telegram import BotCommand, MenuButtonDefault, MenuButtonWebApp, WebAppInfo
+import config
+from config import PORT, OWNER_ID
 import core
+import fbsync
 
 
 async def watch(bot):
-    last = {p["project_id"]: p["status"] for p in core.db.all_projects()}
+    tries = {}
     while True:
-        try:
-            for p in core.db.all_projects():
-                try:
-                    st = (
-                        await asyncio.to_thread(
-                            core.runner.status, p["user_id"], p["project_id"]
-                        )
-                    ).get("status", "unknown")
-                except Exception:
-                    st = "unknown"
-                if st == "crashed" and last.get(p["project_id"]) == "running":
-                    try:
-                        await bot.send_message(
-                            p["user_id"],
-                            f"🔴 आपका project <b>{p['name']}</b> crash हो गया।\nLogs देखें।",
-                            parse_mode="HTML",
-                        )
-                    except Exception:
-                        pass
-                    try:
-                        await bot.send_message(
-                            OWNER_ID,
-                            f"🔴 Project crash: {p['name']} · User {p['user_id']} · ID {p['project_id']}",
-                        )
-                    except Exception:
-                        pass
-                    core.db.notify(
-                        p["user_id"],
-                        "🔴 Application Crashed",
-                        f"Project {p['name']} crashed. Check logs.",
-                    )
-                last[p["project_id"]] = st
-                if st != "unknown":
-                    core.db.set_status(p["project_id"], st)
-        except Exception as e:
-            print("watch:", e)
+        for p in core.db.all_projects():
+            pid, uid = p["project_id"], p["user_id"]
+            try:
+                st = (await asyncio.to_thread(core.runner.status, uid, pid)).get("status", "unknown")
+                core.db.set_status(pid, st)
+                if st == "running":
+                    tries[pid] = max(0, tries.get(pid, 0) - 0.1)
+                elif st != "unknown" and core.wanted(pid) and not core.db.suspended(uid):
+                    if tries.get(pid, 0) < 5:
+                        tries[pid] = tries.get(pid, 0) + 1
+                        await asyncio.to_thread(core.runner.action, "start", uid, pid)
+                        core.db.set_status(pid, "running")
+                    else:
+                        core.db.set_setting(f"autorun:{pid}", "0")
+                        await bot.send_message(uid, f"🔴 {p['name']} keeps crashing. Auto restart is off. Check Logs, then tap START.")
+            except Exception as e:
+                print("watch:", pid, e)
         await asyncio.sleep(25)
+
+
+def candidate_urls():
+    """Possible public addresses, host-provided ones included. Only the domain is kept."""
+    out = []
+    for key in ("MINI_APP_URL", "RENDER_EXTERNAL_URL", "RAILWAY_PUBLIC_DOMAIN", "KOYEB_PUBLIC_DOMAIN"):
+        v = os.getenv(key, "").strip()
+        if v:
+            host = urlsplit(v if "://" in v else "https://" + v).netloc
+            if host and "https://" + host not in out:
+                out.append("https://" + host)
+    return out
+
+
+async def setup_mini_app(bot):
+    """Use the first URL whose /health really answers, so the button never opens Not Found."""
+    config.MINI_APP_URL = ""
+    async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
+        for _ in range(12):
+            await asyncio.sleep(5)
+            for url in candidate_urls():
+                try:
+                    if (await client.get(url + "/health")).json().get("ok") is True:
+                        config.MINI_APP_URL = url
+                        await bot.set_chat_menu_button(menu_button=MenuButtonWebApp("Frank Hosting", WebAppInfo(url)))
+                        print("Mini App ready:", url)
+                        return
+                except Exception:
+                    pass
+    await bot.set_chat_menu_button(menu_button=MenuButtonDefault())
+    await bot.send_message(OWNER_ID, "⚠️ Mini App is off: no working public URL found. Set MINI_APP_URL to your web service address and check that /health opens in a browser.")
 
 
 async def serve():
@@ -53,6 +70,13 @@ async def serve():
 
     bot = build_application()
     async with bot:
+        while fbsync.enabled:  # restore before serving, so a backup is never overwritten by empty data
+            try:
+                await asyncio.to_thread(fbsync.restore)
+                break
+            except Exception as e:
+                print("Firebase restore failed, retrying:", e)
+                await asyncio.sleep(15)
         await bot.start()
         await bot.updater.start_polling(drop_pending_updates=False)
         await bot.bot.set_my_commands(
@@ -69,17 +93,14 @@ async def serve():
                     ("premium", "Premium features"),
                     ("settings", "Account settings"),
                     ("support", "Support"),
+                    ("id", "My Telegram ID"),
                     ("broadcast", "Owner broadcast"),
                     ("cancel", "Cancel current action"),
                 ]
             ]
         )
-        if MINI_APP_URL:
-            await bot.bot.set_chat_menu_button(
-                menu_button=MenuButtonWebApp("Frank Hosting", WebAppInfo(MINI_APP_URL))
-            )
         await asyncio.to_thread(core.resume)
-        task = asyncio.create_task(watch(bot.bot))
+        tasks = [asyncio.create_task(t) for t in (watch(bot.bot), setup_mini_app(bot.bot), fbsync.loop())]
         try:
             await uvicorn.Server(
                 uvicorn.Config(
@@ -91,7 +112,13 @@ async def serve():
                 )
             ).serve()
         finally:
-            task.cancel()
+            for t in tasks:
+                t.cancel()
+            if fbsync.enabled:
+                try:
+                    await asyncio.to_thread(fbsync.backup)
+                except Exception as e:
+                    print("final backup:", e)
             await bot.updater.stop()
             await bot.stop()
 

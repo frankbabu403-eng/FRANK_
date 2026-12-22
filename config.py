@@ -43,3 +43,7 @@ SECRET_KEY = os.getenv("SECRET_KEY", "frank-hosting-change-this-secret-key-32b")
 
 PLAN_FREE = "free"
 PLAN_PREMIUM = "premium"
+
+FIREBASE_URL = os.getenv("FIREBASE_URL", "https://toxice-aaruchatbot-default-rtdb.firebaseio.com").strip().rstrip("/")
+FIREBASE_SECRET = os.getenv("FIREBASE_SECRET", "").strip()
+WELCOME_VIDEO_URL = os.getenv("WELCOME_VIDEO_URL", "").strip()

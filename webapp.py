@@ -34,9 +34,9 @@ def health():
 
 def user_id(request):
     user=verify_init_data(request.headers.get("X-Telegram-Init-Data",""))
-    if not user: raise HTTPException(401,"Bot के अंदर से Mini App खोलें")
+    if not user: raise HTTPException(401,"Open the Mini App from inside the bot")
     uid=int(user["id"]); core.db.user(uid, user.get('username',''), user.get('first_name',''))
-    if not core.allowed(uid): raise HTTPException(403,"Hosting access उपलब्ध नहीं है")
+    if not core.allowed(uid): raise HTTPException(403,"Hosting access is not available")
     return uid
 
 @app.get("/api/projects")
@@ -63,3 +63,9 @@ def api_control(pid:str,action:str,request:Request):
     uid=user_id(request)
     try: return {"result":core.control(uid,pid,action)}
     except Exception as e: raise HTTPException(400,str(e))
+
+@app.get("/{path:path}", response_class=HTMLResponse)
+def fallback(path: str):
+    if path.startswith("api/"):
+        raise HTTPException(404, "Not found")
+    return index()

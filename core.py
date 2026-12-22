@@ -20,7 +20,11 @@ def allowed(uid):
         return False
     if RUNNER_MODE == "remote":
         return True
-    return uid == OWNER_ID
+    return uid == OWNER_ID or db.get_plan(uid) == "unlimited"
+
+
+def wanted(pid):
+    return db.setting(f"autorun:{pid}") == "1"
 
 
 def max_projects_for(uid):
@@ -40,16 +44,16 @@ def add_project(uid, src, filename):
     db.user(uid)
     ext = Path(filename).suffix.lower()
     if ext not in (".py", ".zip"):
-        raise ValueError("सिर्फ .py या .zip file भेजें।")
+        raise ValueError("Send only .py or .zip files.")
 
-    limit_mb = PREMIUM_MAX_UPLOAD_MB if db.get_plan(uid) == PLAN_PREMIUM else FREE_MAX_UPLOAD_MB
+    limit_mb = PREMIUM_MAX_UPLOAD_MB if uid == OWNER_ID or db.get_plan(uid) in (PLAN_PREMIUM, "unlimited") else FREE_MAX_UPLOAD_MB
     limit_mb = min(limit_mb, MAX_UPLOAD_MB)
     if Path(src).stat().st_size > limit_mb * 1024 * 1024:
-        raise ValueError(f"File {limit_mb} MB से बड़ी है।")
+        raise ValueError(f"File {limit_mb} MB limit exceeded.")
 
     max_p = max_projects_for(uid)
     if db.count_projects(uid) >= max_p:
-        raise ValueError(f"एक यूजर अधिकतम {max_p} projects होस्ट कर सकता है। Plan upgrade करें।")
+        raise ValueError(f"You can host up to {max_p} projects. Upgrade your plan.")
 
     with tempfile.TemporaryDirectory() as t:
         content = Path(t) / "content"
@@ -63,15 +67,15 @@ def add_project(uid, src, filename):
                 for i in infos:
                     p = PurePosixPath(i.filename.replace("\\", "/"))
                     if p.is_absolute() or ".." in p.parts:
-                        raise ValueError("ZIP में unsafe path है।")
+                        raise ValueError("ZIP has an unsafe path.")
                     total += i.file_size
                     if total > MAX_ZIP_UNPACK_MB * 1024 * 1024:
-                        raise ValueError("ZIP extract होने के बाद बहुत बड़ी है।")
+                        raise ValueError("ZIP is too large when extracted.")
                 z.extractall(content)
 
         main = find_main(content)
         if not main:
-            raise ValueError("कोई Python startup file नहीं मिली।")
+            raise ValueError("No Python startup file found.")
 
         archive = shutil.make_archive(str(Path(t) / "project"), "zip", content)
         pid = db.create_project(uid, Path(filename).stem[:60], main)
@@ -90,12 +94,13 @@ def add_project(uid, src, filename):
 def control(uid, pid, action):
     p = db.get_project(pid)
     if not p or p["user_id"] != uid:
-        raise ValueError("Project नहीं मिला।")
+        raise ValueError("Project not found.")
 
     if action == "logs":
         return runner.logs(uid, pid).get("logs", "")
 
     if action == "delete":
+        db.set_setting(f"autorun:{pid}", "0")
         runner.delete(uid, pid)
         db.delete_project(pid)
         db.activity(uid, "delete", pid)
@@ -103,9 +108,10 @@ def control(uid, pid, action):
         return "deleted"
 
     if action not in ("start", "stop", "restart"):
-        raise ValueError("गलत action")
+        raise ValueError("Invalid action")
 
     result = runner.action(action, uid, pid)
+    db.set_setting(f"autorun:{pid}", "0" if action == "stop" else "1")
     status = result.get("status", "unknown")
     db.set_status(pid, status)
     db.event(pid, uid, action, status)
@@ -138,7 +144,7 @@ def projects(uid):
 
 def resume():
     for p in db.all_projects():
-        if p["status"] == "running":
+        if wanted(p["project_id"]) and not db.suspended(p["user_id"]):
             try:
                 live = runner.status(p["user_id"], p["project_id"]).get("status")
                 if live not in ("running", "restarting"):
@@ -152,15 +158,15 @@ def health():
         runner.health()
     else:
         runner._request("GET", "/health")
-    return "✅ Hosting service और Runner connection सही हैं।"
+    return "✅ Hosting service and runner are working."
 
 
 def rename(uid, pid, new_name):
     p = db.get_project(pid)
     if not p or p["user_id"] != uid:
-        raise ValueError("Project नहीं मिला।")
+        raise ValueError("Project not found.")
     if not new_name or len(new_name) < 2:
-        raise ValueError("Name बहुत छोटा है।")
+        raise ValueError("Name is too short.")
     db.rename_project(pid, new_name)
     db.activity(uid, "rename", f"{pid} → {new_name}")
     return new_name
