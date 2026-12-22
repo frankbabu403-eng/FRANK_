@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request, HTTPException, UploadFile, File
 from fastapi.responses import HTMLResponse
 from pathlib import Path
 import tempfile
-from config import BOT_TOKEN
+from config import BOT_TOKEN, MAX_UPLOAD_MB
 import core
 
 app=FastAPI(title="Frank Hosting Mini App")
@@ -18,7 +18,9 @@ def verify_init_data(raw):
     secret=hmac.new(b"WebAppData",BOT_TOKEN.encode(),hashlib.sha256).digest()
     calculated=hmac.new(secret,check.encode(),hashlib.sha256).hexdigest()
     if not hmac.compare_digest(calculated,received): return None
-    if int(time.time())-int(data.get("auth_date","0"))>86400: return None
+    try: age = int(time.time()) - int(data.get('auth_date','0'))
+    except (TypeError, ValueError): return None
+    if age > 86400 or age < -60: return None
     try: return json.loads(data["user"])
     except Exception: return None
 
@@ -33,8 +35,8 @@ def health():
 def user_id(request):
     user=verify_init_data(request.headers.get("X-Telegram-Init-Data",""))
     if not user: raise HTTPException(401,"Bot के अंदर से Mini App खोलें")
-    uid=int(user["id"]); core.db.user(uid)
-    if not core.allowed(uid): raise HTTPException(403,"Hosting सिर्फ Owner के लिए है")
+    uid=int(user["id"]); core.db.user(uid, user.get('username',''), user.get('first_name',''))
+    if not core.allowed(uid): raise HTTPException(403,"Hosting access उपलब्ध नहीं है")
     return uid
 
 @app.get("/api/projects")
@@ -52,7 +54,7 @@ def api_upload(request:Request,file:UploadFile=File(...)):
     uid=user_id(request); name=Path(file.filename or "main.py").name
     with tempfile.TemporaryDirectory() as t:
         path=Path(t)/name
-        path.write_bytes(file.file.read(20*1024*1024+1))
+        path.write_bytes(file.file.read(MAX_UPLOAD_MB*1024*1024+1))
         try: return {"id":core.add_project(uid,path,name)}
         except Exception as e: raise HTTPException(400,str(e))
 
