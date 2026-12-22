@@ -1,34 +1,15 @@
 services:
   - type: web
     name: frank-hacker-python-hosting
-    runtime: python
-    plan: starter
-    buildCommand: pip install -r requirements.txt
-    startCommand: python service.py
+    runtime: docker
+    plan: starter        # paid; needed for 24x7 + disk
+    healthCheckPath: /health
     disk:
       name: frank-hosting-data
       mountPath: /var/data
       sizeGB: 1
     envVars:
-      - key: PYTHON_VERSION
-        value: 3.11.9
       - key: DATA_DIR
         value: /var/data
       - key: BOT_TOKEN
         sync: false
-      - key: OWNER_ID
-        sync: false
-      - key: MINI_APP_URL
-        sync: false
-      - key: RUNNER_API_URL
-        sync: false
-      - key: RUNNER_API_TOKEN
-        sync: false
-      - key: CHANNEL_ID
-        sync: false
-      - key: CHANNEL_URL
-        sync: false
-      - key: OWNER_USERNAME
-        value: OFFLINE_HACKER_FRANK
-      - key: SUPPORT_URL
-        value: https://t.me/HACKER_FRANK

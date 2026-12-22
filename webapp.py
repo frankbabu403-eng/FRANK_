@@ -1,12 +1,13 @@
 import os, json, hmac, hashlib, time
 from urllib.parse import parse_qsl
-from fastapi import FastAPI, Request, HTTPException
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import FastAPI, Request, HTTPException, UploadFile, File
+from fastapi.responses import HTMLResponse
+from pathlib import Path
+import tempfile
 from config import BOT_TOKEN
-from database import Database
+import core
 
 app=FastAPI(title="Frank Hosting Mini App")
-db=Database(); db.init()
 
 def verify_init_data(raw):
     if not BOT_TOKEN or not raw: return None
@@ -23,28 +24,40 @@ def verify_init_data(raw):
 
 @app.get("/",response_class=HTMLResponse)
 def index():
-    return HTMLResponse("""<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-    <script src="https://telegram.org/js/telegram-web-app.js"></script><title>Frank Hosting</title>
-    <style>
-    *{box-sizing:border-box}body{margin:0;padding:22px;font-family:system-ui;background:linear-gradient(135deg,#090d1c,#17113b,#092b3b);color:#fff}
-    .card{background:#ffffff12;border:1px solid #ffffff25;border-radius:18px;padding:18px;margin:12px 0;backdrop-filter:blur(12px)}
-    h1{font-size:24px;margin:4px 0;color:#ffd66b}.muted{color:#b9c4dc}.pill{display:inline-block;padding:5px 10px;border-radius:20px;background:#1b9d6b}
-    button{border:0;border-radius:10px;padding:10px 14px;margin:5px;background:#6d5dfc;color:white;font-weight:700}
-    </style></head><body><h1>👑 FRANK HACKER HOSTING</h1><p class=muted>Premium Project Dashboard</p>
-    <div class=card><b>Account</b><p id=user>Telegram authentication required</p><div id=stats></div></div>
-    <div class=card><b>My Projects</b><div id=projects class=muted>Open this Mini App from your Telegram bot.</div></div>
-    <script>
-    const tg=window.Telegram?.WebApp; if(tg){tg.ready();tg.expand();}
-    async function load(){if(!tg?.initData){return}const r=await fetch('/api/projects',{headers:{'X-Telegram-Init-Data':tg.initData}});if(!r.ok){document.getElementById('projects').textContent='Authentication failed';return}
-    const d=await r.json();document.getElementById('user').textContent='Telegram ID: '+d.user_id;
-    document.getElementById('stats').textContent='Total projects: '+d.projects.length;
-    document.getElementById('projects').innerHTML=d.projects.map(p=>`<div class=card><b>${p.name}</b><p class=muted>${p.project_id} · ${p.status}</p></div>`).join('')||'No projects yet';}
-    load();
-    </script></body></html>""")
+    return (Path(__file__).parent/"index.html").read_text(encoding="utf-8")
+
+@app.get("/health")
+def health():
+    return {"ok":True}
+
+def user_id(request):
+    user=verify_init_data(request.headers.get("X-Telegram-Init-Data",""))
+    if not user: raise HTTPException(401,"Bot के अंदर से Mini App खोलें")
+    uid=int(user["id"]); core.db.user(uid)
+    if not core.allowed(uid): raise HTTPException(403,"Hosting सिर्फ Owner के लिए है")
+    return uid
 
 @app.get("/api/projects")
-async def api_projects(request:Request):
-    user=verify_init_data(request.headers.get("X-Telegram-Init-Data",""))
-    if not user: raise HTTPException(401,"Invalid Telegram WebApp authentication")
-    uid=int(user["id"])
-    return {"user_id":uid,"projects":db.list_projects(uid)}
+def api_projects(request:Request):
+    return {"projects":core.projects(user_id(request))}
+
+@app.get("/api/check")
+def api_check(request:Request):
+    user_id(request)
+    try: return {"message":core.health()}
+    except Exception as e: raise HTTPException(500,str(e))
+
+@app.post("/api/upload")
+def api_upload(request:Request,file:UploadFile=File(...)):
+    uid=user_id(request); name=Path(file.filename or "main.py").name
+    with tempfile.TemporaryDirectory() as t:
+        path=Path(t)/name
+        path.write_bytes(file.file.read(20*1024*1024+1))
+        try: return {"id":core.add_project(uid,path,name)}
+        except Exception as e: raise HTTPException(400,str(e))
+
+@app.post("/api/projects/{pid}/{action}")
+def api_control(pid:str,action:str,request:Request):
+    uid=user_id(request)
+    try: return {"result":core.control(uid,pid,action)}
+    except Exception as e: raise HTTPException(400,str(e))

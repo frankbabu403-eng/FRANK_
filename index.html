@@ -1,0 +1,45 @@
+<!doctype html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="https://telegram.org/js/telegram-web-app.js"></script><title>Frank Hosting</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:16px;font-family:system-ui;color:#fff;background:#1b1145;min-height:100vh}
+h1{font-size:22px;margin:4px 0 14px}h2{font-size:17px;margin:22px 0 8px}
+.live{padding:18px;border-radius:20px;background:linear-gradient(120deg,#ff3d81,#7b4dff 55%,#00b8d9)}
+.live b{font-size:42px;display:block}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+button,label{flex:1;border:0;border-radius:12px;padding:12px;font:700 14px system-ui;color:#fff;text-align:center;cursor:pointer;background:#2979ff}
+.g{background:#00a862}.r{background:#e5294e}.y{background:#ffb300;color:#221500}.p{background:#8e44ff}
+.card{background:#2a1c66;border-radius:16px;padding:14px;margin-top:10px;border-left:6px solid #8a86b8}
+.running{border-color:#19e68c}.crashed{border-color:#ff4d6d}
+pre{background:#0c0724;padding:10px;border-radius:10px;overflow:auto;max-height:240px;font-size:11px;white-space:pre-wrap}
+#msg{margin-top:10px;font-weight:700}input{display:none}
+</style></head><body>
+<h1>👑 Frank Hacker Hosting</h1>
+<div class="live">Live bots<b id="live">0</b><span id="total"></span></div>
+<div class="row">
+<label class="g">🐍 Single .py<input type="file" accept=".py" onchange="up(this)"></label>
+<label class="p">📦 ZIP project<input type="file" accept=".zip" onchange="up(this)"></label></div>
+<div class="row"><button class="y" onclick="check()">✅ Hosting check</button><button onclick="load()">🔄 Refresh</button></div>
+<div id="msg" role="status"></div>
+<h2>My projects</h2><div id="list">Loading…</div>
+<pre id="logs" hidden></pre>
+<script>
+const tg=window.Telegram.WebApp;tg.ready();tg.expand();
+const $=i=>document.getElementById(i),say=t=>$('msg').textContent=t;
+const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+async function api(url,opt={}){opt.headers={'X-Telegram-Init-Data':tg.initData};
+ const r=await fetch(url,opt),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.detail||'Server error '+r.status);return d}
+async function load(){try{const {projects:p}=await api('/api/projects');
+ $('live').textContent=p.filter(x=>x.status=='running').length;$('total').textContent='कुल projects: '+p.length;
+ $('list').innerHTML=p.map(x=>`<div class="card ${x.status}"><b>${esc(x.name)}</b> (${x.status})<div class="row">
+ <button class="g" onclick="act('${x.project_id}','start')">▶ Start</button><button class="r" onclick="act('${x.project_id}','stop')">⏹ Stop</button>
+ <button onclick="act('${x.project_id}','restart')">🔄 Restart</button></div><div class="row">
+ <button class="p" onclick="act('${x.project_id}','logs')">📋 Logs</button><button class="r" onclick="del('${x.project_id}')">🗑 Delete</button></div></div>`).join('')
+ ||'अभी कोई project नहीं। ऊपर से file upload करें।'}catch(e){say('❌ '+e.message);$('list').textContent=''}}
+async function act(id,a){try{say('⏳ …');const d=await api(`/api/projects/${id}/${a}`,{method:'POST'});
+ if(a=='logs'){$('logs').hidden=false;$('logs').textContent=d.result;$('logs').scrollIntoView();say('')}else say('✅ '+d.result);load()}catch(e){say('❌ '+e.message)}}
+function del(id){tg.showConfirm('पक्का delete करना है?',ok=>ok&&act(id,'delete'))}
+async function up(i){if(!i.files[0])return;const f=new FormData();f.append('file',i.files[0]);
+ try{say('⏳ Upload हो रहा है…');await api('/api/upload',{method:'POST',body:f});say('✅ Upload हो गया। Start दबाएँ।');load()}catch(e){say('❌ '+e.message)}i.value=''}
+async function check(){try{say('⏳ …');say((await api('/api/check')).message)}catch(e){say('❌ '+e.message)}}
+load();setInterval(load,15000);
+</script></body></html>
