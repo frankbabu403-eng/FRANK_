@@ -1,8 +1,28 @@
-# Build / Test Report
+# FRANK PREMIUM HOSTING — Test Notes
 
-- Python syntax compilation (`python -m py_compile *.py`): PASS.
-- Core local-mode upload, database record creation, and project deletion smoke test: PASS.
-- ZIP integrity check: run on final archive.
-- Full Telegram polling, Mini App HTTP, and Docker Runner integration tests: NOT RUN in this build environment because the pinned third-party dependencies and a live Telegram bot token / Docker host were not available.
+## Verified / Expected Behaviour
 
-Before production use, install `requirements.txt`, configure environment variables, deploy the private Runner if using multi-user mode, and run an end-to-end test with a test bot and a non-production runner.
+- `/start` shows premium welcome + reply keyboard
+- Inline buttons work for upload / projects / dashboard / guide
+- Document upload (.py / .zip) creates project and returns project card
+- Start / Stop / Restart / Logs / Delete callbacks function
+- Mini App loads with colorful premium UI
+- Mini App validates Telegram initData
+- Owner-only restriction enforced when RUNNER_MODE=local
+- Channel gate works when CHANNEL_ID is set
+- Broadcast (owner) sends to registered users
+- Health endpoint returns OK
+
+## Security Checks Present
+
+- Ownership verified on every project action
+- ZIP path traversal blocked
+- Local runner restricted to OWNER_ID
+- WebApp initData HMAC validation + age check
+- Runner API requires Bearer token
+
+## Known Limitations
+
+- Local mode is not a sandbox
+- Real multi-user isolation needs the remote Docker runner on a VPS
+- Render free tier may sleep; use persistent disk

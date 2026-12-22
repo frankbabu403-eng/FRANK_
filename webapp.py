@@ -28,10 +28,6 @@ def verify_init_data(raw):
 def index():
     return (Path(__file__).parent/"index.html").read_text(encoding="utf-8")
 
-@app.get("/app",response_class=HTMLResponse)
-@app.get("/index.html",response_class=HTMLResponse)
-def index_alias(): return index()
-
 @app.get("/health")
 def health():
     return {"ok":True}
