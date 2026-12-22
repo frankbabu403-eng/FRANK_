@@ -1,8 +1,8 @@
 services:
   - type: web
-    name: frank-hosting-bot
+    name: frank-hacker-python-hosting
     runtime: docker
-    plan: starter
+    plan: starter        # paid; needed for 24x7 + disk
     healthCheckPath: /health
     disk:
       name: frank-hosting-data
@@ -12,16 +12,4 @@ services:
       - key: DATA_DIR
         value: /var/data
       - key: BOT_TOKEN
-        sync: false
-      - key: OWNER_ID
-        value: "7708956278"
-      - key: RUNNER_MODE
-        value: remote
-      - key: RUNNER_API_URL
-        sync: false
-      - key: RUNNER_API_TOKEN
-        sync: false
-      - key: MINI_APP_URL
-        sync: false
-      - key: LOGGER_CHANNEL_ID
         sync: false

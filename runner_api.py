@@ -70,11 +70,7 @@ def control(pid:str,action:str,body:Owner,authorization:str=Header(default="")):
         return {"status":"stopped"}
     if action not in ("start","restart"): raise HTTPException(404,"Unknown action")
     if c:
-        try:
-            c.reload()
-            if c.status == "running" and action == "start": return {"status":"running","container":c.name}
-            if c.status != "running": c.remove(force=True)
-            elif action == "restart": c.remove(force=True)
+        try: c.remove(force=True)
         except docker.errors.APIError: pass
     marker=d/".frank-main"
     # main file is saved as a plain marker at upload time in production-compatible form
@@ -93,8 +89,8 @@ def control(pid:str,action:str,body:Owner,authorization:str=Header(default="")):
           working_dir="/work",volumes={str(d):{"bind":"/work","mode":"rw"}},
           network_disabled=False,mem_limit=MEMORY,nano_cpus=int(CPU*1e9),pids_limit=PIDS,
           read_only=True,user="10001:10001",cap_drop=["ALL"],
-          security_opt=["no-new-privileges:true"],tmpfs={"/tmp":"rw,noexec,nosuid,size=256m,mode=1777"},
-          restart_policy={"Name":"on-failure","MaximumRetryCount":3},labels={"managed_by":"frank-hosting","owner":str(body.user_id)})
+          security_opt=["no-new-privileges:true"],tmpfs={"/tmp":"rw,noexec,nosuid,size=256m"},
+          restart_policy={"Name":"no"},labels={"managed_by":"frank-hosting","owner":str(body.user_id)})
         return {"status":"running","container":c.name}
     except Exception as e: raise HTTPException(500,str(e)[:500])
 
@@ -102,11 +98,7 @@ def control(pid:str,action:str,body:Owner,authorization:str=Header(default="")):
 def status(pid:str,user_id:int,authorization:str=Header(default="")):
     auth(authorization); c=container(user_id,pid)
     if not c: return {"status":"stopped"}
-    c.reload()
-    state = c.attrs.get("State", {})
-    status = c.status
-    if status == "exited": status = "finished" if int(state.get("ExitCode", 1)) == 0 else "crashed"
-    return {"status":status}
+    c.reload(); return {"status":c.status}
 
 @app.get("/v1/projects/{pid}/logs")
 def logs(pid:str,user_id:int,authorization:str=Header(default="")):

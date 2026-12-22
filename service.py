@@ -1,33 +1,45 @@
-import asyncio, uvicorn
+import asyncio
+import uvicorn
 from telegram import BotCommand, MenuButtonWebApp, WebAppInfo
 from config import PORT, MINI_APP_URL, OWNER_ID
-import core
+import core, extras
+
 async def watch(bot):
-    last={p['project_id']:p['status'] for p in core.db.all_projects()}
+    """DM the owner when a running project crashes."""
+    last = {}
     while True:
         try:
-            for p in core.db.all_projects():
-                try: st=(await asyncio.to_thread(core.runner.status,p['user_id'],p['project_id'])).get('status','unknown')
-                except Exception: st='unknown'
-                if st=='crashed' and last.get(p['project_id'])=='running':
-                    await bot.send_message(p['user_id'],f"🔴 आपका project {p['name']} crash हो गया। Logs देखें।")
-                    await bot.send_message(OWNER_ID,f"🔴 Project crash: {p['name']} · User {p['user_id']} · ID {p['project_id']}")
-                last[p['project_id']]=st
-                if st!='unknown': core.db.set_status(p['project_id'],st)
-        except Exception as e: print('watch:',e)
-        await asyncio.sleep(25)
+            for u in core.db.all_users():
+              for p in await asyncio.to_thread(core.projects, u["user_id"]):
+                pid, st = p["project_id"], p["status"]
+                if st == "crashed" and last.get(pid) == "running":
+                    for chat in {OWNER_ID, u["user_id"]}:
+                        await extras.safe(bot.send_message(chat, f"🔴 {p['name']} crash हो गया। Logs देखें।"))
+                last[pid] = st
+        except Exception as e:
+            print("watch:", e)
+        await asyncio.sleep(20)
+
 async def serve():
     from main import build_application
     from webapp import app as web
-    bot=build_application()
+    bot = build_application()
     async with bot:
-        await bot.start(); await bot.updater.start_polling(drop_pending_updates=False)
-        await bot.bot.set_my_commands([BotCommand(c,d) for c,d in [('start','Main menu'),('new','Host a project'),('projects','My projects'),('health','Hosting check'),('guide','Guide'),('broadcast','Owner broadcast')]])
+        await bot.start()
+        await bot.updater.start_polling()
+        await bot.bot.set_my_commands([BotCommand(c, d) for c, d in (
+            ("start", "Menu"), ("new", "नया project"), ("projects", "My projects"),
+            ("health", "Hosting check"), ("guide", "Guide"))])
         if MINI_APP_URL:
-            await bot.bot.set_chat_menu_button(menu_button=MenuButtonWebApp('Frank Hosting',WebAppInfo(MINI_APP_URL)))
-        await asyncio.to_thread(core.resume)
-        task=asyncio.create_task(watch(bot.bot))
-        try: await uvicorn.Server(uvicorn.Config(web,host='0.0.0.0',port=PORT,proxy_headers=True, forwarded_allow_ips='*')).serve()
+            await extras.safe(bot.bot.set_chat_menu_button(menu_button=MenuButtonWebApp("Mini App", WebAppInfo(MINI_APP_URL))))
+        core.resume()
+        task = asyncio.create_task(watch(bot.bot))
+        try:
+            await uvicorn.Server(uvicorn.Config(web, host="0.0.0.0", port=PORT)).serve()
         finally:
-            task.cancel(); await bot.updater.stop(); await bot.stop()
-if __name__=='__main__': asyncio.run(serve())
+            task.cancel()
+            await bot.updater.stop()
+            await bot.stop()
+
+if __name__ == "__main__":
+    asyncio.run(serve())

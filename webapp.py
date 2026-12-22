@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request, HTTPException, UploadFile, File
 from fastapi.responses import HTMLResponse
 from pathlib import Path
 import tempfile
-from config import BOT_TOKEN, MAX_UPLOAD_MB
+from config import BOT_TOKEN, OWNER_ID, MAX_UPLOAD_MB
 import core
 
 app=FastAPI(title="Frank Hosting Mini App")
@@ -18,9 +18,7 @@ def verify_init_data(raw):
     secret=hmac.new(b"WebAppData",BOT_TOKEN.encode(),hashlib.sha256).digest()
     calculated=hmac.new(secret,check.encode(),hashlib.sha256).hexdigest()
     if not hmac.compare_digest(calculated,received): return None
-    try: age = int(time.time()) - int(data.get('auth_date','0'))
-    except (TypeError, ValueError): return None
-    if age > 86400 or age < -60: return None
+    if int(time.time())-int(data.get("auth_date","0"))>86400: return None
     try: return json.loads(data["user"])
     except Exception: return None
 
@@ -35,13 +33,18 @@ def health():
 def user_id(request):
     user=verify_init_data(request.headers.get("X-Telegram-Init-Data",""))
     if not user: raise HTTPException(401,"Bot के अंदर से Mini App खोलें")
-    uid=int(user["id"]); core.db.user(uid, user.get('username',''), user.get('first_name',''))
-    if not core.allowed(uid): raise HTTPException(403,"Hosting access उपलब्ध नहीं है")
+    uid=int(user["id"]); core.db.user(uid,user.get("username",""),user.get("first_name",""))
+    if not core.allowed(uid): raise HTTPException(403,"Hosting सिर्फ Owner के लिए है")
     return uid
 
 @app.get("/api/projects")
 def api_projects(request:Request):
     return {"projects":core.projects(user_id(request))}
+
+@app.get("/api/me")
+def api_me(request:Request):
+    uid=user_id(request)
+    return {"id":uid,"stats":core.db.stats() if uid==OWNER_ID else None}
 
 @app.get("/api/check")
 def api_check(request:Request):
