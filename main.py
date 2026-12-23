@@ -48,15 +48,20 @@ def btn(text, data=None, **kw):
 def home_kb(uid=None):
     rows = []
     if MINI_APP_URL:
-        rows.append([B("🌈 Open Premium Mini App", web_app=WebAppInfo(MINI_APP_URL))])
+        rows.append([B("🌈 Open Premium Mini App", web_app=WebAppInfo(MINI_APP_URL), api_kwargs={"style": "success"})])
+    def x(t, d, style):
+        return B(t, callback_data=d, api_kwargs={"style": style})
     rows += [
-        [btn("🚀 START HOSTING", "upload"), btn("📂 MY PROJECTS", "projects")],
-        [btn("📊 MY DASHBOARD", "stats"), btn("💎 PREMIUM FEATURES", "premium")],
-        [btn("⚙️ ENV VARIABLES", "envmenu"), btn("📖 HOW TO USE", "guide")],
-        [btn("🆘 SUPPORT", "support"), B("👨‍💻 DEVELOPER", url=f"https://t.me/{OWNER_USERNAME}")],
+        [x("🚀 START HOSTING", "upload", "success")],
+        [x("📂 MY PROJECTS", "projects", "primary"), x("📊 DASHBOARD", "stats", "primary")],
+        [x("🐙 GITHUB REPO", "x:repo", "success"), x("🎵 MUSIC BOT", "x:music", "success")],
+        [x("⚙️ VARIABLES", "envmenu", "primary"), x("📖 GUIDE", "guide", "primary")],
+        [x("🔗 MINI APP LINK", "x:link", "success"), x("🆔 MY ID", "x:id", "primary")],
+        [x("🩺 SERVER CHECK", "health", "primary"), x("💎 PREMIUM", "premium", "success")],
+        [x("🆘 SUPPORT", "support", "danger"), B("👨‍💻 DEVELOPER", url=f"https://t.me/{OWNER_USERNAME}", api_kwargs={"style": "danger"})],
     ]
     if uid == OWNER_ID:
-        rows.append([btn("📢 BROADCAST", "broadcast"), btn("⚙️ ADMIN PANEL", "admin")])
+        rows.append([x("📢 BROADCAST", "broadcast", "danger"), x("👑 ADMIN PANEL", "admin", "danger")])
     return M(rows)
 
 
@@ -77,7 +82,7 @@ def project_kb(pid):
     return M([first,
               [btn("📋 LIVE LOGS", f"logs:{pid}"), btn("📊 STATUS", f"status:{pid}")],
               [btn("⚙️ SETTINGS", f"psettings:{pid}"), btn("🗑 DELETE", f"ask:{pid}")],
-              [btn("🔙 BACK", "projects")]])
+              [btn("🔐 VARIABLES", f"x:env:{pid}"), btn("🔙 BACK", "projects")]])
 
 
 def psettings_kb(pid):
@@ -402,7 +407,8 @@ async def show(action, uid, msg, bot, ctx=None):
 
     # Default home
     return await msg.reply_text(
-        WELCOME + "\n👇 नीचे से option चुनें:",
+        WELCOME + "\n👇 नीचे से option चुनें:"
+        + ("\n\n🔒 आपकी hosting activity admin log में जाती है।" if core.db.setting("logger") or LOGGER_CHANNEL_ID else ""),
         reply_markup=home_kb(uid),
         parse_mode="HTML",
     )
@@ -420,15 +426,9 @@ async def command(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     args = text.split()[1:]
 
     if name == "start":
-        notice = ""
-        if core.db.setting("logger") or LOGGER_CHANNEL_ID:
-            notice = "\n\n🔒 Notice: आपकी hosting activity (upload/start/stop) admin log में जाती है।"
         video = core.db.setting("welcome_video")
         if video:
-            await update.message.reply_video(video)
-        await update.message.reply_text(
-            WELCOME + notice, reply_markup=bottom_kb(), parse_mode="HTML"
-        )
+            await update.message.reply_video(video, reply_markup=bottom_kb())
         return await show("home", uid, update.message, ctx.bot, ctx)
 
     if name == "broadcast":

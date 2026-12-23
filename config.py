@@ -17,8 +17,8 @@ CHANNEL_URL = os.getenv("CHANNEL_URL", "").strip()
 LOGGER_CHANNEL_ID = os.getenv("LOGGER_CHANNEL_ID", "").strip()
 
 MINI_APP_URL = (
-    os.getenv("MINI_APP_URL")
-    or os.getenv("RENDER_EXTERNAL_URL")
+    os.getenv("RENDER_EXTERNAL_URL")
+    or os.getenv("MINI_APP_URL")
     or os.getenv("RAILWAY_PUBLIC_DOMAIN")
     or ""
 ).strip()

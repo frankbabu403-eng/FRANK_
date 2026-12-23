@@ -131,6 +131,24 @@ async def commands(update, ctx):
     raise ApplicationHandlerStop
 
 
+async def extra(update, ctx):
+    q = update.callback_query
+    await q.answer()
+    _, kind, *rest = q.data.split(":")
+    pid = rest[0] if rest else "PROJECT_ID"
+    link = f"https://t.me/{ctx.bot.username}?start=app"
+    text = {
+        "repo": "🐙 भेजें:\n/repo https://github.com/name/repo",
+        "music": "🎵 Music bot की ZIP या repo भेजें (main.py + requirements.txt)। ffmpeg server पर है। ज़रूरी variables अपने-आप पूछे जाएँगे।",
+        "env": f"🔐 एक साथ paste करें:\n\n/env {pid}\nBOT_TOKEN=\nAPI_ID=\nAPI_HASH=",
+        "link": f"🔗 {link}",
+        "id": f"🆔 User ID: {q.from_user.id}\nChat ID: {q.message.chat.id}",
+    }.get(kind, "❓")
+    await q.message.reply_text(text)
+    raise ApplicationHandlerStop
+
+
 def register(app):
+    app.add_handler(CallbackQueryHandler(extra, pattern=r"^x:"), group=-1)
     app.add_handler(CommandHandler(["app", "setlogger", "removelogger", "setwelcome", "env", "repo"], commands), group=-1)
     app.add_handler(CallbackQueryHandler(on_start, pattern=r"^(start|restart):"), group=-1)

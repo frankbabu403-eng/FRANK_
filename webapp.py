@@ -39,6 +39,14 @@ def user_id(request):
     if not core.allowed(uid): raise HTTPException(403,"Hosting access उपलब्ध नहीं है")
     return uid
 
+@app.get("/api/link")
+def api_link(request:Request):
+    user_id(request)
+    import httpx
+    try: name=httpx.get(f"https://api.telegram.org/bot{BOT_TOKEN}/getMe",timeout=10).json()["result"]["username"]
+    except Exception: raise HTTPException(502,"Link नहीं बन पाया")
+    return {"link":f"https://t.me/{name}?start=app"}
+
 @app.get("/api/projects")
 def api_projects(request:Request):
     uid=user_id(request); items=core.projects(uid)

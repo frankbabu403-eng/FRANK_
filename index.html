@@ -493,5 +493,23 @@ async function check() {
 load();
 setInterval(load, 4000);
 </script>
+<style>
+body{background:linear-gradient(135deg,#12002b,#001b3d,#2b0030,#002b24);background-size:400% 400%;animation:bg 12s ease infinite}
+@keyframes bg{50%{background-position:100% 100%}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ring{width:72px;height:72px;margin:16px auto;border-radius:50%;background:conic-gradient(#ff2d75,#ffb300,#2ee66b,#00c8ff,#9b5cff,#ff2d75);-webkit-mask:radial-gradient(circle,transparent 55%,#000 57%);animation:spin 2s linear infinite}
+.action{border-radius:14px;border:0;color:#fff;font-weight:700;box-shadow:0 4px 14px #0006}
+.action.green{background:linear-gradient(90deg,#00b35c,#00c8a0)}.action.blue{background:linear-gradient(90deg,#0072ff,#00b4ff)}
+.action.red{background:linear-gradient(90deg,#ff2d55,#ff6a3d)}.action.purple{background:linear-gradient(90deg,#8e2de2,#e0249a)}
+.card{border:2px solid transparent;border-radius:18px;background:linear-gradient(#10132b,#10132b) padding-box,linear-gradient(120deg,#ff2d75,#ffb300,#00c8ff,#9b5cff) border-box}
+</style>
+<div class="ring"></div>
+<div style="padding:0 12px 24px"><button class="action purple" style="width:100%;padding:12px" onclick="share()">🔗 Mini App Link Forward करें</button></div>
+<script>
+async function share(){
+  try{const d=await api('/api/link');tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(d.link));}
+  catch(e){say('❌ '+e.message);}
+}
+</script>
 </body>
 </html>
