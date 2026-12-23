@@ -317,9 +317,20 @@ input[type=file] { display: none; }
   line-height: 1.6;
 }
 .empty span { font-size: 32px; display: block; margin-bottom: 8px; }
+@property --a{syntax:'<angle>';inherits:false;initial-value:0deg}
+.hero,.card{border:3px solid transparent;background:linear-gradient(#181d38,#181d38) padding-box,conic-gradient(from var(--a),#ff4da6,#f59e0b,#10b981,#22d3ee,#8b5cf6,#ff4da6) border-box;animation:spin 4s linear infinite}
+@keyframes spin{to{--a:360deg}}
+.status.deploying{background:#422006;color:#fcd34d}
+.bar{height:8px;border-radius:8px;margin-bottom:10px;background:linear-gradient(90deg,#ff4da6,#f59e0b,#10b981,#22d3ee);background-size:200%;animation:flow 1.2s linear infinite}
+@keyframes flow{to{background-position:200% 0}}
+.field{width:100%;padding:12px;margin:8px 0;border-radius:12px;border:1px solid var(--line);background:#0b0f1e;color:#fff}
+#join{position:fixed;inset:0;z-index:9;background:var(--bg);padding:25vh 24px;text-align:center}
+#join[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 </head>
 <body>
+<div id="join" hidden><h2>👑 अपना अकाउंट बनाएँ</h2><input id="nm" class="field" placeholder="आपका नाम"><button class="action purple" style="width:100%" onclick="join()">अकाउंट बनाएँ</button></div>
 <main class="wrap">
   <header class="top">
     <div class="brand">
@@ -332,7 +343,7 @@ input[type=file] { display: none; }
   <section class="hero">
     <div class="eyebrow">YOUR PYTHON CLOUD WORKSPACE</div>
     <h1>Host. Manage. Grow. 🚀</h1>
-    <p>Upload · Start · Monitor · Restart — all from one premium dashboard.</p>
+    <p>Upload · Start · Monitor · Restart — सब कुछ एक premium dashboard से।</p>
   </section>
 
   <div class="stats">
@@ -347,6 +358,8 @@ input[type=file] { display: none; }
     <label>📦 Upload .ZIP<input type="file" accept=".zip" onchange="up(this)"></label>
   </div>
 
+  <input id="repo" class="field" placeholder="https://github.com/name/repo">
+  <button class="action purple" style="width:100%" onclick="repo()">📥 GitHub Repo से Host करें</button>
   <div class="toolbar">
     <button class="action green" onclick="check()">✓ Server Check</button>
     <button class="action blue" onclick="load()">↻ Refresh</button>
@@ -386,7 +399,9 @@ async function api(url, opt = {}) {
 
 async function load() {
   try {
-    const { projects: p } = await api('/api/projects');
+    if (document.activeElement.tagName === 'TEXTAREA') return;
+    const { projects: p, limit, account } = await api('/api/projects');
+    $('limit').textContent = limit; $('join').hidden = !!account;
     $('live').textContent = p.filter(x => x.status === 'running').length;
     $('total').textContent = p.length;
     if (!p.length) {
@@ -400,9 +415,12 @@ async function load() {
           <span class="status ${esc(x.status)}">${esc(x.status).toUpperCase()}</span>
         </div>
         <div class="meta">ID: ${esc(x.project_id)} · Entry: ${esc(x.main_file)}</div>
+        ${x.status === 'deploying' ? '<div class="bar"></div><div class="meta">Install / start हो रहा है…</div>' : ''}
+        ${x.missing.length ? `<textarea class="field" rows="3" id="e${esc(x.project_id)}">${esc(x.missing.map(k => k + '=').join('\n'))}</textarea><button class="action purple" style="width:100%;margin-bottom:8px" onclick="env('${esc(x.project_id)}')">🔐 Variables Save</button>` : ''}
         <div class="buttons">
-          <button class="action green" onclick="act('${esc(x.project_id)}','start')">▶ Start</button>
-          <button class="action red" onclick="act('${esc(x.project_id)}','stop')">■ Stop</button>
+          ${['running','deploying'].includes(x.status)
+            ? `<button class="action red" onclick="act('${esc(x.project_id)}','stop')">■ Stop</button>`
+            : `<button class="action green" onclick="act('${esc(x.project_id)}','start')">▶ Start</button>`}
           <button class="action blue" onclick="act('${esc(x.project_id)}','restart')">↻ Restart</button>
           <button class="action purple" onclick="act('${esc(x.project_id)}','logs')">📋 Logs</button>
         </div>
@@ -454,6 +472,14 @@ async function up(i) {
   i.value = '';
 }
 
+async function post(url, body, ok) {
+  try { say('Working…'); await api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); say(ok); document.activeElement.blur(); await load(); }
+  catch (e) { say('❌ ' + e.message); tg.showAlert(e.message); }
+}
+const join = () => post('/api/account', { name: $('nm').value }, '✓ अकाउंट बन गया');
+const repo = () => post('/api/repo', { url: $('repo').value }, '✓ Repo जुड़ गया');
+const env = id => post('/api/env/' + id, { text: $('e' + id).value }, '✓ Variables save');
+
 async function check() {
   try {
     say('Checking server…');
@@ -465,7 +491,7 @@ async function check() {
 }
 
 load();
-setInterval(load, 20000);
+setInterval(load, 4000);
 </script>
 </body>
 </html>

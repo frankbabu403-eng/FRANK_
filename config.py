@@ -5,6 +5,8 @@ BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = Path(os.getenv("DATA_DIR", str(BASE_DIR / "data"))).resolve()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
+os.umask(0o077)
+PUBLIC_HOSTING = os.getenv("PUBLIC_HOSTING", "1") == "1"
 DB_PATH = DATA_DIR / "hosting.sqlite3"
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 OWNER_ID = int(os.getenv("OWNER_ID", "7708956278"))
@@ -20,6 +22,7 @@ MINI_APP_URL = (
     or os.getenv("RAILWAY_PUBLIC_DOMAIN")
     or ""
 ).strip()
+MINI_APP_URL = MINI_APP_URL.rstrip("/")
 if MINI_APP_URL and not MINI_APP_URL.startswith(("http://", "https://")):
     MINI_APP_URL = "https://" + MINI_APP_URL
 
@@ -43,7 +46,3 @@ SECRET_KEY = os.getenv("SECRET_KEY", "frank-hosting-change-this-secret-key-32b")
 
 PLAN_FREE = "free"
 PLAN_PREMIUM = "premium"
-
-FIREBASE_URL = os.getenv("FIREBASE_URL", "https://toxice-aaruchatbot-default-rtdb.firebaseio.com").strip().rstrip("/")
-FIREBASE_SECRET = os.getenv("FIREBASE_SECRET", "").strip()
-WELCOME_VIDEO_URL = os.getenv("WELCOME_VIDEO_URL", "").strip()

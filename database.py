@@ -3,7 +3,7 @@ import uuid
 import base64
 import hashlib
 from datetime import datetime
-from config import DB_PATH, OWNER_ID, SECRET_KEY, PLAN_FREE, PLAN_PREMIUM, FREE_MAX_PROJECTS, PREMIUM_MAX_PROJECTS
+from config import DB_PATH, SECRET_KEY, PLAN_FREE, PLAN_PREMIUM, FREE_MAX_PROJECTS, PREMIUM_MAX_PROJECTS
 
 
 def _fernet_key():
@@ -153,7 +153,7 @@ class Database:
             c.execute("UPDATE users SET suspended=? WHERE user_id=?", (int(value), uid))
 
     def set_plan(self, uid, plan):
-        plan = plan if plan in (PLAN_FREE, PLAN_PREMIUM, "unlimited") else PLAN_FREE
+        plan = plan if plan in (PLAN_FREE, PLAN_PREMIUM) else PLAN_FREE
         with self.connect() as c:
             c.execute("UPDATE users SET plan=? WHERE user_id=?", (plan, uid))
 
@@ -163,8 +163,6 @@ class Database:
 
     def max_projects(self, uid):
         plan = self.get_plan(uid)
-        if uid == OWNER_ID or plan == "unlimited":
-            return 10**6
         return PREMIUM_MAX_PROJECTS if plan == PLAN_PREMIUM else FREE_MAX_PROJECTS
 
     def users(self):

@@ -1,0 +1,136 @@
+import asyncio, html, re, tempfile, time
+from pathlib import Path
+import httpx
+from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as M, WebAppInfo
+from telegram.ext import CommandHandler, CallbackQueryHandler, ApplicationHandlerStop
+from config import *
+import core
+
+STEPS = ["Files check", "Variables load", "Server तैयार", "Requirements install", "Bot start", "Online check"]
+BUSY = set()
+
+
+def missing_keys(uid, pid):
+    """Env keys the code reads but the user has not saved yet."""
+    d = DATA_DIR / "projects" / pid
+    found = set()
+    for f in d.rglob("*.py"):
+        if ".deps" not in f.parts and not f.is_symlink() and f.stat().st_size < 1_000_000:
+            found |= set(re.findall(r"""(?:getenv\(|environ\.get\(|environ\[)\s*["']([A-Z][A-Z0-9_]+)["']""",
+                                    f.read_text(errors="ignore")))
+    have = set(core.db.list_env_full(uid, None)) | set(core.db.list_env_full(uid, pid))
+    return sorted(found - have - {"PATH", "HOME", "PORT"})
+
+
+def card(n, secs):
+    bar = "🟩" * n + "⬜" * (6 - n)
+    rows = [f"{'✅' if i < n else '⏳' if i == n else '▫️'} {i+1}. {s}" for i, s in enumerate(STEPS)]
+    return f"🚀 <b>DEPLOYING</b>\n{bar}  {n}/6\n\n" + "\n".join(rows) + f"\n\n⏱ {secs} सेकंड"
+
+
+async def deploy(msg, uid, pid, action):
+    from main import project_kb
+    if pid in BUSY:
+        return
+    BUSY.add(pid)
+    try:
+        m = await msg.reply_text(card(0, 0), parse_mode="HTML")
+        for n in (1, 2):
+            await asyncio.sleep(0.7)
+            await m.edit_text(card(n, n), parse_mode="HTML")
+        began = time.time()
+        st = await asyncio.to_thread(core.control, uid, pid, action)
+        n, shown = 3, None
+        while st == "deploying" and time.time() - began < 900:
+            secs = int(time.time() - began)
+            n = min(5, 3 + secs // 5)
+            if (n, secs // 4) != shown:
+                shown = (n, secs // 4)
+                try: await m.edit_text(card(n, secs), parse_mode="HTML")
+                except Exception: pass
+            await asyncio.sleep(2)
+            st = (await asyncio.to_thread(core.runner.status, uid, pid))["status"]
+        core.db.set_status(pid, st)
+        if st == "running":
+            await m.edit_text("🎉 <b>आपका बॉट ONLINE हो गया!</b>\n" + "🟩" * 6 + "  6/6", parse_mode="HTML", reply_markup=project_kb(pid))
+            core.log(f"🟢 Online: {pid} (user {uid})")
+        else:
+            logs = (await asyncio.to_thread(core.runner.logs, uid, pid)).get("logs", "")[-1500:]
+            need = missing_keys(uid, pid)
+            hint = f"\n\nये variables डालें:\n<code>/env {pid}\n" + "\n".join(k + "=" for k in need) + "</code>" if need else ""
+            await m.edit_text(f"❌ <b>Status: {st}</b>\n<code>{html.escape(logs)}</code>{hint}", parse_mode="HTML", reply_markup=project_kb(pid))
+    except Exception as e:
+        await msg.reply_text(f"❌ {e}")
+    finally:
+        BUSY.discard(pid)
+
+
+async def on_start(update, ctx):
+    q = update.callback_query
+    await q.answer()
+    action, pid = q.data.split(":", 1)
+    p = core.db.get_project(pid)
+    if p and p["user_id"] == q.from_user.id and core.allowed(q.from_user.id):
+        ctx.application.create_task(deploy(q.message, q.from_user.id, pid, action))
+    raise ApplicationHandlerStop
+
+
+async def commands(update, ctx):
+    m, u = update.effective_message, update.effective_user
+    cmd = m.text.split()[0][1:].split("@")[0].lower()
+    core.db.user(u.id, u.username or "", u.first_name or "")
+    owner = u.id == OWNER_ID
+    if cmd == "app":
+        link = f"https://t.me/{ctx.bot.username}?start=app"
+        rows = [[B("📤 Forward / Share", url=f"https://t.me/share/url?url={link}")]]
+        if MINI_APP_URL and m.chat.type == "private":
+            rows.insert(0, [B("🌈 Open Mini App", web_app=WebAppInfo(MINI_APP_URL))])
+        await m.reply_text(f"🔗 Mini App link:\n{link}", reply_markup=M(rows))
+    elif cmd in ("setlogger", "removelogger", "setwelcome") and owner:
+        if cmd == "setwelcome":
+            v = m.reply_to_message and m.reply_to_message.video
+            if v: core.db.set_setting("welcome_video", v.file_id)
+            await m.reply_text("✅ Welcome video सेव हो गया।" if v else "किसी video पर reply करके /setwelcome भेजें।")
+        else:
+            core.db.set_setting("logger", m.chat_id if cmd == "setlogger" else "")
+            await m.reply_text("✅ Logger यहीं set हो गया (हमेशा के लिए)।" if cmd == "setlogger" else "✅ Logger हटा दिया।")
+    elif not core.allowed(u.id):
+        await m.reply_text("⛔ Access नहीं है।")
+    elif cmd == "env":
+        lines = m.text.split("\n")
+        head = lines[0].split()
+        p = core.db.get_project(head[1]) if len(head) > 1 else None
+        if not p or p["user_id"] != u.id:
+            await m.reply_text("ऐसे भेजें:\n/env PROJECT_ID\nBOT_TOKEN=...\nAPI_ID=...")
+        else:
+            saved = 0
+            for line in lines[1:]:
+                k, eq, v = line.partition("=")
+                if eq and k.strip() and v.strip():
+                    core.db.set_env(u.id, k, v.strip(), p["project_id"]); saved += 1
+            if saved:
+                try: await m.delete()
+                except Exception: pass
+            need = missing_keys(u.id, p["project_id"])
+            await ctx.bot.send_message(m.chat_id, f"✅ {saved} variables सेव। बाकी: {', '.join(need) or 'कुछ नहीं'}\nRestart दबाएँ।")
+    elif cmd == "repo":
+        a = m.text.split()[1:]
+        g = re.fullmatch(r"https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?", a[0]) if a else None
+        if not g:
+            await m.reply_text("ऐसे भेजें: /repo https://github.com/name/repo [branch]")
+        else:
+            ref = f"refs/heads/{a[1]}" if len(a) > 1 else "HEAD"
+            await m.reply_text("📥 Repo download हो रहा है…")
+            try:
+                pid = await asyncio.to_thread(core.add_repo, u.id, *g.groups(), ref)
+                from main import project_kb
+                need = missing_keys(u.id, pid)
+                await m.reply_text(f"✅ Repo तैयार: {pid}\nज़रूरी variables: {', '.join(need) or 'कोई नहीं'}\nभेजें: /env {pid} (अगली लाइनों में KEY=VALUE)", reply_markup=project_kb(pid))
+            except Exception as e:
+                await m.reply_text(f"❌ {e}")
+    raise ApplicationHandlerStop
+
+
+def register(app):
+    app.add_handler(CommandHandler(["app", "setlogger", "removelogger", "setwelcome", "env", "repo"], commands), group=-1)
+    app.add_handler(CallbackQueryHandler(on_start, pattern=r"^(start|restart):"), group=-1)

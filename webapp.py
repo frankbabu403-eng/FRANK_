@@ -1,4 +1,4 @@
-import os, json, hmac, hashlib, time
+import os, re, json, hmac, hashlib, time
 from urllib.parse import parse_qsl
 from fastapi import FastAPI, Request, HTTPException, UploadFile, File
 from fastapi.responses import HTMLResponse
@@ -25,7 +25,7 @@ def verify_init_data(raw):
     except Exception: return None
 
 @app.get("/",response_class=HTMLResponse)
-def index():
+def index(path:str=""):
     return (Path(__file__).parent/"index.html").read_text(encoding="utf-8")
 
 @app.get("/health")
@@ -34,14 +34,40 @@ def health():
 
 def user_id(request):
     user=verify_init_data(request.headers.get("X-Telegram-Init-Data",""))
-    if not user: raise HTTPException(401,"Open the Mini App from inside the bot")
+    if not user: raise HTTPException(401,"Bot के अंदर से Mini App खोलें")
     uid=int(user["id"]); core.db.user(uid, user.get('username',''), user.get('first_name',''))
-    if not core.allowed(uid): raise HTTPException(403,"Hosting access is not available")
+    if not core.allowed(uid): raise HTTPException(403,"Hosting access उपलब्ध नहीं है")
     return uid
 
 @app.get("/api/projects")
 def api_projects(request:Request):
-    return {"projects":core.projects(user_id(request))}
+    uid=user_id(request); items=core.projects(uid)
+    from features import missing_keys
+    for p in items: p["missing"]=missing_keys(uid,p["project_id"])
+    return {"projects":items,"limit":str(core.max_projects_for(uid)),"account":core.db.setting(f"acct:{uid}")}
+
+@app.post("/api/account")
+def api_account(request:Request,body:dict):
+    uid=user_id(request); name=str(body.get("name","")).strip()[:30]
+    if not name: raise HTTPException(400,"नाम लिखें")
+    core.db.set_setting(f"acct:{uid}",name); return {"ok":True}
+
+@app.post("/api/repo")
+def api_repo(request:Request,body:dict):
+    uid=user_id(request)
+    m=re.fullmatch(r"https://github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?",str(body.get("url","")).strip())
+    if not m: raise HTTPException(400,"GitHub link गलत है")
+    try: return {"id":core.add_repo(uid,*m.groups(),"HEAD")}
+    except Exception as e: raise HTTPException(400,str(e))
+
+@app.post("/api/env/{pid}")
+def api_env(pid:str,request:Request,body:dict):
+    uid=user_id(request); p=core.db.get_project(pid)
+    if not p or p["user_id"]!=uid: raise HTTPException(404,"Project नहीं मिला")
+    for line in str(body.get("text","")).splitlines():
+        k,eq,v=line.partition("=")
+        if eq and k.strip() and v.strip(): core.db.set_env(uid,k,v.strip(),pid)
+    return {"ok":True}
 
 @app.get("/api/check")
 def api_check(request:Request):
@@ -64,8 +90,7 @@ def api_control(pid:str,action:str,request:Request):
     try: return {"result":core.control(uid,pid,action)}
     except Exception as e: raise HTTPException(400,str(e))
 
-@app.get("/{path:path}", response_class=HTMLResponse)
-def fallback(path: str):
-    if path.startswith("api/"):
-        raise HTTPException(404, "Not found")
+@app.get("/{path:path}",response_class=HTMLResponse)
+def any_page(path:str):
+    if path.startswith("api/"): raise HTTPException(404,"Not found")
     return index()

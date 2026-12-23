@@ -1,146 +1,121 @@
-"""Owner-only local runner. Not a security sandbox; use remote Docker runner for multi-user hosting."""
-import os
-import shutil
-import signal
-import subprocess
-import sys
-import zipfile
+"""Local runner: every project runs as its own unprivileged Linux user (needs root).
+This protects files/tokens between users. It is not a VM-grade sandbox."""
+import os, shutil, signal, subprocess, sys, time, zipfile
 from pathlib import Path
-
 from config import DATA_DIR
 
-ROOT = DATA_DIR / "projects"
+ROOT = DATA_DIR / "projects"   # user-owned code
+META = DATA_DIR / "meta"       # root-only logs and ids
+MARK = "__FH_RUN__"
+IS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0
 
 
 class LocalRunner:
     def __init__(self):
         ROOT.mkdir(parents=True, exist_ok=True)
-        self.procs = {}
+        META.mkdir(parents=True, exist_ok=True)
+        os.chmod(DATA_DIR, 0o711); os.chmod(ROOT, 0o711); os.chmod(META, 0o700)
+        for f in DATA_DIR.glob("hosting.sqlite3*"):
+            os.chmod(f, 0o600)
+        self.procs, self.started = {}, {}
 
-    def _dir(self, pid):
+    def _dir(self, pid, base=ROOT):
         if len(pid) != 12 or any(c not in "0123456789abcdef" for c in pid):
             raise ValueError("Invalid project ID")
-        return ROOT / pid
+        return base / pid
 
-    def _env(self, d, extra=None):
-        env = {
-            "PATH": os.environ.get("PATH", ""),
-            "HOME": str(d),
-            "PYTHONPATH": str(d / ".deps"),
-            "PYTHONUNBUFFERED": "1",
-        }
-        f = d / ".env"
-        if f.is_file():
-            for line in f.read_text(errors="ignore").splitlines():
-                if "=" in line and not line.lstrip().startswith("#"):
-                    k, v = line.split("=", 1)
-                    env[k.strip()] = v.strip().strip("\"'")
-        if extra:
-            env.update(extra)
-        return env
+    def _uid(self, pid):
+        f = self._dir(pid, META) / "uid"
+        if not f.is_file():
+            used = [int(x.read_text()) for x in META.glob("*/uid")]
+            f.parent.mkdir(exist_ok=True)
+            f.write_text(str(max(used, default=20000) + 1))
+        return int(f.read_text())
 
     def upload(self, uid, pid, archive, name, main):
-        d = self._dir(pid)
-        d.mkdir(parents=True)
+        d = self._dir(pid); d.mkdir(parents=True)
         with zipfile.ZipFile(archive) as z:
             z.extractall(d)
-        (d / ".main").write_text(main)
-        # write user env vars into .env if available
-        try:
-            from database import Database
-            db = Database()
-            envs = db.list_env_full(uid, pid)
-            if envs:
-                lines = [f"{k}={v}" for k, v in envs.items()]
-                (d / ".env").write_text("\n".join(lines) + "\n")
-        except Exception:
-            pass
-
-    def _pid(self, pid):
-        f = self._dir(pid) / ".pid"
-        try:
-            n = int(f.read_text().strip())
-            os.kill(n, 0)
-            cmd = Path(f"/proc/{n}/cmdline").read_bytes().decode(errors="ignore")
-            if str(self._dir(pid)) not in cmd:
-                return None
-            return n
-        except (OSError, ValueError, FileNotFoundError):
-            return None
-
-    def status(self, uid, pid):
-        p = self.procs.get(pid)
-        if p is not None:
-            code = p.poll()
-            if code is None:
-                return {"status": "running"}
-            self.procs.pop(pid, None)
-            return {"status": "finished" if code == 0 else "crashed"}
-        return {"status": "running" if self._pid(pid) else "stopped"}
 
     def _kill(self, pid):
         p = self.procs.pop(pid, None)
-        if p and p.poll() is None:
-            try:
-                p.terminate()
-                p.wait(timeout=5)
-            except Exception:
+        if p:
+            try: os.killpg(p.pid, signal.SIGKILL)
+            except OSError: pass
+            p.wait()
+        if IS_ROOT:  # catch detached children too
+            u = self._uid(pid)
+            for x in Path("/proc").glob("[0-9]*"):
                 try:
-                    p.kill()
-                except Exception:
-                    pass
-        n = self._pid(pid)
-        if n:
-            try:
-                os.kill(n, signal.SIGTERM)
-            except OSError:
-                pass
-        f = self._dir(pid) / ".pid"
-        f.unlink(missing_ok=True)
+                    if x.stat().st_uid == u: os.kill(int(x.name), signal.SIGKILL)
+                except OSError: pass
 
     def action(self, action, uid, pid):
         self._kill(pid)
         if action == "stop":
             return {"status": "stopped"}
-        d = self._dir(pid)
-        marker = d / ".main"
-        if not marker.is_file():
-            raise RuntimeError("Project files not found.")
-        main = (d / marker.read_text().strip()).resolve()
-        if not main.is_relative_to(d.resolve()) or not main.is_file():
-            raise RuntimeError("Invalid startup file.")
-        req = main.parent / "requirements.txt"
-        script = (
-            'if [ -f "$1" ]; then "$0" -m pip install -q --target .deps -r "$1" || exit 1; fi; '
-            'exec "$0" -u "$2"'
-        )
         from database import Database
-        extra = Database().list_env_full(uid, pid)
-        with open(d / ".log", "ab") as log:
-            p = subprocess.Popen(
+        db = Database()
+        d = self._dir(pid)
+        main = (d / db.get_project(pid)["main_file"]).resolve()
+        if not main.is_relative_to(d.resolve()) or not main.is_file():
+            raise RuntimeError("Startup file नहीं मिली।")
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": str(d),
+               "PYTHONPATH": str(d / ".deps"), "PYTHONUNBUFFERED": "1"}
+        env.update(db.list_env_full(uid, None))
+        env.update(db.list_env_full(uid, pid))
+        req = main.parent / "requirements.txt"
+        script = ('if [ -n "$1" ]; then "$0" -m pip install --no-cache-dir -q --upgrade --target "$HOME/.deps" -r "$1" || exit 1; fi; '
+                  f'echo {MARK}; exec "$0" -u "$2"')
+        kw = {}
+        if IS_ROOT:
+            u = self._uid(pid)
+            for base, dirs, files in os.walk(d):
+                for n in dirs + files:
+                    os.lchown(os.path.join(base, n), u, u)
+            os.chown(d, u, u); os.chmod(d, 0o700)
+            import resource
+            def limits():
+                resource.setrlimit(resource.RLIMIT_NPROC, (128, 128))
+                resource.setrlimit(resource.RLIMIT_FSIZE, (200 << 20, 200 << 20))
+            kw = {"user": u, "group": u, "extra_groups": [], "preexec_fn": limits}
+        log = self._dir(pid, META); log.mkdir(exist_ok=True)
+        with open(log / "log", "wb") as out:
+            self.procs[pid] = subprocess.Popen(
                 ["sh", "-c", script, sys.executable, str(req) if req.is_file() else "", str(main)],
-                cwd=str(d),
-                env=self._env(d, extra),
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                start_new_session=True,
-            )
-        self.procs[pid] = p
-        (d / ".pid").write_text(str(p.pid))
-        return {"status": "running"}
+                cwd=str(main.parent), env=env, stdout=out, stderr=subprocess.STDOUT,
+                start_new_session=True, **kw)
+        self.started.pop(pid, None)
+        return {"status": "deploying"}
+
+    def _read(self, pid):
+        f = self._dir(pid, META) / "log"
+        if not f.is_file(): return ""
+        with f.open("rb") as h:
+            head = h.read(20000)
+            h.seek(max(0, f.stat().st_size - 8000))
+            return head, h.read().decode(errors="ignore")
+
+    def status(self, uid, pid):
+        p = self.procs.get(pid)
+        if p is None: return {"status": "stopped"}
+        code = p.poll()
+        if code is not None:
+            return {"status": "finished" if code == 0 else "crashed"}
+        r = self._read(pid)
+        if r and MARK.encode() in r[0]:
+            if time.time() - self.started.setdefault(pid, time.time()) >= 8:
+                return {"status": "running"}
+        return {"status": "deploying"}
 
     def logs(self, uid, pid):
-        f = self._dir(pid) / ".log"
-        if not f.is_file():
-            return {"logs": ""}
-        return {"logs": f.read_text(errors="ignore")[-8000:]}
+        r = self._read(pid)
+        return {"logs": r[1].replace(MARK + "\n", "") if r else ""}
 
     def delete(self, uid, pid):
         self._kill(pid)
-        d = self._dir(pid)
-        if d.exists():
-            shutil.rmtree(d, ignore_errors=True)
+        shutil.rmtree(self._dir(pid), ignore_errors=True)
+        shutil.rmtree(self._dir(pid, META), ignore_errors=True)
 
     def health(self):
-        ROOT.mkdir(parents=True, exist_ok=True)
         return True

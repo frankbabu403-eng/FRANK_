@@ -22,7 +22,6 @@ from telegram.ext import (
     ContextTypes,
 )
 
-import config
 from config import *
 import core
 
@@ -40,20 +39,16 @@ ICON = {
 
 
 def btn(text, data=None, **kw):
-    action = (data or "").split(":")[0]
-    if action in ("delete", "ask", "stop", "envdel"):
-        style = "danger"
-    elif action in ("start", "upload", "envadd"):
-        style = "success"
-    else:
-        style = "primary"
-    return B(text, callback_data=data, style=style, **kw)
+    a = (data or "").split(":")[0]
+    style = ("danger" if a in ("stop", "ask", "delete", "envdel") else
+             "success" if a in ("start", "upload", "envadd") else "primary")
+    return B(text, callback_data=data, api_kwargs={"style": style}, **kw)
 
 
 def home_kb(uid=None):
     rows = []
-    if config.MINI_APP_URL:
-        rows.append([B("🌈 Open Premium Mini App", web_app=WebAppInfo(config.MINI_APP_URL), style="success")])
+    if MINI_APP_URL:
+        rows.append([B("🌈 Open Premium Mini App", web_app=WebAppInfo(MINI_APP_URL))])
     rows += [
         [btn("🚀 START HOSTING", "upload"), btn("📂 MY PROJECTS", "projects")],
         [btn("📊 MY DASHBOARD", "stats"), btn("💎 PREMIUM FEATURES", "premium")],
@@ -77,14 +72,12 @@ def bottom_kb():
 
 
 def project_kb(pid):
-    return M(
-        [
-            [btn("▶️ START", f"start:{pid}"), btn("⏹ STOP", f"stop:{pid}")],
-            [btn("🔄 RESTART", f"restart:{pid}"), btn("📋 LIVE LOGS", f"logs:{pid}")],
-            [btn("📊 STATUS", f"status:{pid}"), btn("⚙️ SETTINGS", f"psettings:{pid}")],
-            [btn("🗑 DELETE", f"ask:{pid}"), btn("🔙 BACK", "projects")],
-        ]
-    )
+    on = (core.db.get_project(pid) or {}).get("status") in ("running", "deploying")
+    first = [btn("⏹ STOP", f"stop:{pid}"), btn("🔄 RESTART", f"restart:{pid}")] if on else [btn("▶️ START", f"start:{pid}")]
+    return M([first,
+              [btn("📋 LIVE LOGS", f"logs:{pid}"), btn("📊 STATUS", f"status:{pid}")],
+              [btn("⚙️ SETTINGS", f"psettings:{pid}"), btn("🗑 DELETE", f"ask:{pid}")],
+              [btn("🔙 BACK", "projects")]])
 
 
 def psettings_kb(pid):
@@ -96,37 +89,68 @@ def psettings_kb(pid):
     )
 
 
-WELCOME = """👑 <b>WELCOME TO FRANK PREMIUM HOSTING</b> 👑
+WELCOME = """👑 <b>WELCOME TO FRANK PREMIUM HOSTING</b> ❤️
 
-Hello <b>{name}</b>! 👋
-Host your Python bots 24/7, right from Telegram.
+🚀 <b>Your Personal Python Bot Hosting Platform!</b>
 
-⚡ Upload .py or .zip and launch in one tap
-♻️ Auto restart after a crash or reboot
-📋 Live logs and project controls
-🔐 Environment variables
-💾 Separate data for every user
+अब अपना Telegram Bot होस्ट करना हुआ बेहद आसान!
 
-🆔 Your ID: <code>{uid}</code>
-💎 Plan: <b>{plan}</b>
+✨ Upload Your Python Files
+⚡ Start Your Bot Instantly
+🛑 Stop & Restart Anytime
+📊 Monitor Your Hosting
+📁 Manage Your Projects
+🔐 Secure Personal Dashboard
+🔑 Environment Variables Manager
+💎 Free & Premium Plans
 
-👇 <b>Choose an option</b>"""
+💎 <b>Fast • Secure • Reliable • Multi-User Ready</b>
 
-GUIDE = f"""📖 <b>HOW TO USE</b>
+हर यूजर को अपना अलग Hosting Dashboard मिलेगा।
+"""
 
-1️⃣ Send a .py or .zip file (main.py / bot.py, optional requirements.txt)
-2️⃣ Tap ▶️ START
-3️⃣ Use STOP, RESTART, LOGS and SETTINGS to manage it
+GUIDE = f"""📖 <b>FRANK HOSTING — HOW TO USE</b>
 
-Free: {FREE_MAX_PROJECTS} projects · Premium: {PREMIUM_MAX_PROJECTS} · Owner/Promoted: unlimited"""
+<b>1️⃣ Upload</b>
+• .py या .zip फाइल भेजें
+• ZIP में main.py / bot.py होना चाहिए
+• requirements.txt support है
 
-PREMIUM_TEXT = f"""💎 <b>PLANS</b>
+<b>2️⃣ Start</b>
+• Project card से ▶️ START दबाएँ
+• Status 🟢 Running दिखेगा
 
-<b>FREE:</b> {FREE_MAX_PROJECTS} projects, {FREE_MAX_UPLOAD_MB} MB
-<b>PREMIUM:</b> {PREMIUM_MAX_PROJECTS} projects, {PREMIUM_MAX_UPLOAD_MB} MB
-<b>UNLIMITED:</b> no project limit (owner and promoted users)
+<b>3️⃣ Manage</b>
+• ⏹ STOP / 🔄 RESTART
+• 📋 LIVE LOGS देखें
+• ⚙️ Settings से Rename / Env Vars
 
-Contact the owner to upgrade."""
+<b>4️⃣ Limits</b>
+• Free: {FREE_MAX_PROJECTS} projects
+• Premium: {PREMIUM_MAX_PROJECTS} projects
+
+<b>5️⃣ Commands</b>
+/repo GitHub-link • /env PROJECT_ID • /app
+"""
+
+PREMIUM_TEXT = f"""💎 <b>PREMIUM FEATURES</b>
+
+<b>FREE PLAN</b>
+• Projects: {FREE_MAX_PROJECTS}
+• Upload: {FREE_MAX_UPLOAD_MB} MB
+• Basic monitoring
+• Standard support
+
+<b>PREMIUM PLAN</b>
+• Projects: {PREMIUM_MAX_PROJECTS}
+• Upload: {PREMIUM_MAX_UPLOAD_MB} MB
+• Priority deployment
+• Advanced monitoring
+• More storage
+
+Admin ही plan upgrade कर सकता है।
+Payment integration optional है — बिना verified payment के premium मत लगाएँ।
+"""
 
 
 async def gate(bot, uid):
@@ -142,14 +166,14 @@ async def gate(bot, uid):
 async def show(action, uid, msg, bot, ctx=None):
     if not core.allowed(uid):
         return await msg.reply_text(
-            "⛔ <b>Hosting access is not available.</b>\n\n"
-            "In local mode only the owner and promoted users can host.\n"
-            "For all members, set <code>RUNNER_MODE=remote</code> with the Docker runner.",
+            "⛔ <b>Hosting access उपलब्ध नहीं है।</b>\n\n"
+            "Local mode में सिर्फ Owner execute कर सकता है।\n"
+            "Multi-user के लिए <code>RUNNER_MODE=remote</code> + Docker Runner configure करें।",
             parse_mode="HTML",
         )
     if uid != OWNER_ID and not await gate(bot, uid):
         return await msg.reply_text(
-            "🔐 Please join our channel first.",
+            "🔐 पहले हमारे channel को join करें।",
             reply_markup=M([[B("📢 Join Channel", url=CHANNEL_URL or SUPPORT_URL)]]),
             parse_mode="HTML",
         )
@@ -169,7 +193,7 @@ async def show(action, uid, msg, bot, ctx=None):
             f"📦 Total: <b>{len(items)}</b> / {core.max_projects_for(uid)}\n"
             f"🟢 Running: <b>{running}</b>\n"
             f"🔴 Stopped: <b>{len(items) - running}</b>\n\n"
-            "Choose a project below:"
+            "नीचे से project चुनें:"
         )
         return await msg.reply_text(text, reply_markup=M(rows), parse_mode="HTML")
 
@@ -178,12 +202,12 @@ async def show(action, uid, msg, bot, ctx=None):
         plan = core.db.get_plan(uid)
         limit = PREMIUM_MAX_UPLOAD_MB if plan == PLAN_PREMIUM else FREE_MAX_UPLOAD_MB
         return await msg.reply_text(
-            f"📤 <b>Send your .py or .zip file</b>\n\n"
+            f"📤 <b>अपनी .py या .zip file भेजें</b>\n\n"
             f"• Max size: <b>{min(limit, MAX_UPLOAD_MB)} MB</b>\n"
             f"• Max projects: <b>{core.max_projects_for(uid)}</b>\n"
             f"• Plan: <b>{plan.upper()}</b>\n"
-            f"• ZIP can contain main.py / bot.py + requirements.txt\n\n"
-            "The project is created automatically after upload.",
+            f"• ZIP में main.py / bot.py + requirements.txt हो सकता है\n\n"
+            "फाइल भेजने के बाद project automatically create हो जाएगा।",
             parse_mode="HTML",
         )
 
@@ -243,7 +267,7 @@ async def show(action, uid, msg, bot, ctx=None):
     # ── Support ──
     if action == "support":
         return await msg.reply_text(
-            "🆘 <b>SUPPORT</b>\n\nTap a button below for help.",
+            "🆘 <b>SUPPORT</b>\n\nमदद के लिए नीचे बटन दबाएँ।",
             reply_markup=M(
                 [
                     [B("Open Support", url=SUPPORT_URL)],
@@ -376,21 +400,12 @@ async def show(action, uid, msg, bot, ctx=None):
             parse_mode="HTML",
         )
 
-    # Default home: exactly one welcome message
-    u = core.db.get_user(uid) or {}
-    text = WELCOME.format(
-        name=html.escape(u.get("first_name") or "there"), uid=uid,
-        plan="OWNER (unlimited)" if uid == OWNER_ID else core.db.get_plan(uid).upper(),
+    # Default home
+    return await msg.reply_text(
+        WELCOME + "\n👇 नीचे से option चुनें:",
+        reply_markup=home_kb(uid),
+        parse_mode="HTML",
     )
-    if LOGGER_CHANNEL_ID:
-        text += "\n\n🔒 Messages may be forwarded to the operator log channel."
-    video = core.db.setting("welcome_video") or WELCOME_VIDEO_URL
-    if video:
-        try:
-            return await msg.reply_video(video, caption=text, reply_markup=home_kb(uid), parse_mode="HTML")
-        except Exception as e:
-            logging.warning("welcome video failed: %s", e)
-    return await msg.reply_text(text, reply_markup=home_kb(uid), parse_mode="HTML")
 
 
 async def command(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
@@ -405,36 +420,23 @@ async def command(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     args = text.split()[1:]
 
     if name == "start":
-        return await show("home", uid, update.message, ctx.bot, ctx)
-
-    if name == "id":
-        return await update.message.reply_text(
-            f"🆔 Your ID: <code>{uid}</code>\n👑 Owner: {'Yes' if uid == OWNER_ID else 'No'}",
-            parse_mode="HTML",
+        notice = ""
+        if core.db.setting("logger") or LOGGER_CHANNEL_ID:
+            notice = "\n\n🔒 Notice: आपकी hosting activity (upload/start/stop) admin log में जाती है।"
+        video = core.db.setting("welcome_video")
+        if video:
+            await update.message.reply_video(video)
+        await update.message.reply_text(
+            WELCOME + notice, reply_markup=bottom_kb(), parse_mode="HTML"
         )
-
-    if name in ("promote", "demote") and uid == OWNER_ID:
-        if not args or not args[0].isdigit():
-            return await update.message.reply_text(f"Usage: /{name} USER_ID")
-        target = int(args[0])
-        if not core.db.get_user(target):
-            core.db.user(target)
-        core.db.set_plan(target, "unlimited" if name == "promote" else PLAN_FREE)
-        return await update.message.reply_text(f"✅ User {target} {name}d.")
-
-    if name == "setvideo" and uid == OWNER_ID:
-        r = update.message.reply_to_message
-        if not r or not r.video:
-            return await update.message.reply_text("Send a video, then reply to it with /setvideo")
-        core.db.set_setting("welcome_video", r.video.file_id)
-        return await update.message.reply_text("✅ Welcome video saved. Send /start to see it.")
+        return await show("home", uid, update.message, ctx.bot, ctx)
 
     if name == "broadcast":
         if uid != OWNER_ID:
             return await update.message.reply_text("Owner only.")
         ctx.user_data["broadcast_wait"] = True
         return await update.message.reply_text(
-            "📢 Send the message to broadcast to all users.\nCancel: /cancel"
+            "📢 अब message भेजें जिसे सभी users तक broadcast करना है।\nCancel: /cancel"
         )
 
     if name == "cancel":
@@ -464,7 +466,7 @@ async def command(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             target = int(args[0])
             plan = args[1].lower()
             if plan not in (PLAN_FREE, PLAN_PREMIUM):
-                return await update.message.reply_text("Plan: free or premium")
+                return await update.message.reply_text("Plan: free या premium")
             core.db.user(target)
             core.db.set_plan(target, plan)
             core.db.notify(target, "💎 Plan Changed", f"Your plan is now {plan.upper()}.")
@@ -552,7 +554,7 @@ async def broadcast_message(message, ctx):
         return
     users = core.db.users()
     sent = failed = 0
-    status = await message.reply_text(f"📢 Broadcast started · {len(users)} users")
+    status = await message.reply_text(f"📢 Broadcast शुरू · {len(users)} users")
     for u in users:
         if u.get("suspended"):
             continue
@@ -576,7 +578,7 @@ async def document(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     core.db.user(uid, user.username or "", user.first_name or "")
 
     if not core.allowed(uid) or (uid != OWNER_ID and not await gate(ctx.bot, uid)):
-        return await m.reply_text("⛔ Upload not allowed.")
+        return await m.reply_text("⛔ Upload की अनुमति नहीं है।")
 
     tmp = tempfile.mkdtemp()
     try:
@@ -588,7 +590,7 @@ async def document(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             f"✅ <b>Project uploaded successfully!</b>\n\n"
             f"📦 Name: <b>{name}</b>\n"
             f"🆔 ID: <code>{pid}</code>\n\n"
-            "Tap ▶️ START to run your bot.",
+            "अब ▶️ START दबाकर bot चला सकते हो।",
             reply_markup=project_kb(pid),
             parse_mode="HTML",
         )
@@ -609,12 +611,12 @@ async def callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if uid != OWNER_ID:
             return await q.message.reply_text("Owner only.")
         ctx.user_data["broadcast_wait"] = True
-        return await q.message.reply_text("Send the broadcast message.\nCancel: /cancel")
+        return await q.message.reply_text("Broadcast message भेजें।\nCancel: /cancel")
 
     if action == "envadd":
         ctx.user_data["env_add_wait"] = True
         return await q.message.reply_text(
-            "➕ <b>ADD VARIABLE</b>\n\nSend in this format:\n<code>BOT_TOKEN=123:ABC</code>\n\nCancel: /cancel",
+            "➕ <b>ADD VARIABLE</b>\n\nFormat भेजें:\n<code>BOT_TOKEN=123:ABC</code>\n\nCancel: /cancel",
             parse_mode="HTML",
         )
 
@@ -623,7 +625,7 @@ async def callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         envs = core.db.list_env(uid, None)
         target = next((e for e in envs if str(e["id"]) == pid), None)
         if not target:
-            return await q.message.reply_text("Variable not found.")
+            return await q.message.reply_text("Variable नहीं मिला।")
         return await q.message.reply_text(
             f"🔑 <b>{target['key']}</b>\n"
             f"Value is encrypted and hidden for security.\n"
@@ -656,7 +658,7 @@ async def callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if action == "open":
             p = core.db.get_project(pid)
             if not p or p["user_id"] != uid:
-                raise ValueError("Project not found.")
+                raise ValueError("Project नहीं मिला।")
             # refresh status
             try:
                 live = await asyncio.to_thread(
@@ -682,7 +684,7 @@ async def callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if action == "status":
             p = core.db.get_project(pid)
             if not p or p["user_id"] != uid:
-                raise ValueError("Project not found.")
+                raise ValueError("Project नहीं मिला।")
             try:
                 live = await asyncio.to_thread(
                     lambda: core.runner.status(uid, pid).get("status", "unknown")
@@ -705,7 +707,7 @@ async def callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if action == "rename":
             ctx.user_data["rename_wait"] = pid
             return await q.message.reply_text(
-                "✏️ Send the new name (2–60 chars):\nCancel: /cancel"
+                "✏️ नया name भेजें (2–60 chars):\nCancel: /cancel"
             )
 
         if action == "penv":
@@ -719,11 +721,11 @@ async def callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             )
 
         if action == "ask":
-            return await q.message.reply_text(
-                "⚠️ <b>Delete this project?</b>\nThis cannot be undone.",
+            return await q.edit_message_text(
+                "⚠️ <b>पक्का delete करना है?</b>\nयह action undo नहीं हो सकता।",
                 reply_markup=M(
                     [
-                        [btn("✅ Yes, Delete", f"delete:{pid}"), btn("❌ Cancel", "projects")]
+                        [btn("✅ हाँ, Delete", f"delete:{pid}"), btn("❌ Cancel", "projects")]
                     ]
                 ),
                 parse_mode="HTML",
@@ -731,7 +733,7 @@ async def callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
         out = await asyncio.to_thread(core.control, uid, pid, action)
         if action == "logs":
-            out = f"📋 <b>LIVE LOGS</b>\n\n<code>{(out or 'No logs yet.')[-3500:]}</code>"
+            out = f"📋 <b>LIVE LOGS</b>\n\n<code>{html.escape((out or 'No logs yet.')[-3000:])}</code>"
             await q.message.reply_text(out, reply_markup=project_kb(pid), parse_mode="HTML")
         elif action == "delete":
             await q.message.reply_text("🗑 Project deleted successfully.", parse_mode="HTML")
@@ -746,23 +748,14 @@ async def callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 async def logger(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if not LOGGER_CHANNEL_ID or not update.effective_user:
-        return
-    u = update.effective_user
-    m = update.effective_message
-    try:
-        await ctx.bot.send_message(
-            chat_id=LOGGER_CHANNEL_ID,
-            text=(
-                f"📨 USER MESSAGE\nID: {u.id}\n"
-                f"Username: @{u.username or 'N/A'}\n"
-                f"Name: {u.full_name}\n"
-                f"Type: {m.effective_attachment.__class__.__name__ if m.effective_attachment else 'Text'}"
-            ),
-        )
-        await m.forward(chat_id=LOGGER_CHANNEL_ID)
-    except Exception as e:
-        logging.warning("logger delivery failed: %s", e)
+    # only the owner's own files are backed up; other users' code and tokens stay private
+    chat = core.db.setting("logger") or LOGGER_CHANNEL_ID
+    m, u = update.effective_message, update.effective_user
+    if chat and u and u.id == OWNER_ID and m.document and str(m.chat_id) != str(chat):
+        try:
+            await m.forward(chat_id=chat)
+        except Exception as e:
+            logging.warning("logger delivery failed: %s", e)
 
 
 def build_application():
@@ -774,11 +767,13 @@ def build_application():
             [
                 "start", "new", "projects", "health", "guide", "stats",
                 "dashboard", "hosting", "settings", "support", "admin",
-                "premium", "broadcast", "cancel", "id", "promote", "demote", "setvideo", "ban", "unban", "setplan",
+                "premium", "broadcast", "cancel", "ban", "unban", "setplan",
             ],
             command,
         )
     )
+    import features
+    features.register(app)
     app.add_handler(CallbackQueryHandler(callback))
     app.add_handler(MessageHandler(filters.Document.ALL, document))
     app.add_handler(MessageHandler(filters.ALL, logger), group=1)

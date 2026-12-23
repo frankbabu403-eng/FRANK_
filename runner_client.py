@@ -6,7 +6,7 @@ class RunnerError(RuntimeError): pass
 class RunnerClient:
     def _ready(self):
         if not RUNNER_API_URL or not RUNNER_API_TOKEN:
-            raise RunnerError("Runner is not configured. Set RUNNER_API_URL and RUNNER_API_TOKEN.")
+            raise RunnerError("Execution Runner configured nahi hai. Render par bot/dashboard chal sakte hain; Python projects chalane ke liye RUNNER_API_URL aur RUNNER_API_TOKEN set karein.")
     def _request(self, method, path, **kwargs):
         self._ready()
         headers=kwargs.pop("headers",{})
