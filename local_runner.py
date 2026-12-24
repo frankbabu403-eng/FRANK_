@@ -35,6 +35,10 @@ class LocalRunner:
     def upload(self, uid, pid, archive, name, main):
         d = self._dir(pid); d.mkdir(parents=True)
         with zipfile.ZipFile(archive) as z:
+            for i in z.infolist():
+                parts = i.filename.replace("\\", "/").split("/")
+                if i.filename.startswith(("/", "\\")) or ".." in parts:
+                    raise ValueError("Unsafe ZIP path")
             z.extractall(d)
 
     def _kill(self, pid):
@@ -65,10 +69,14 @@ class LocalRunner:
         env.update(db.list_env_full(uid, None))
         env.update(db.list_env_full(uid, pid))
         req = main.parent / "requirements.txt"
-        script = ('if [ -n "$1" ]; then "$0" -m pip install --no-cache-dir -q --upgrade --target "$HOME/.deps" -r "$1" || exit 1; fi; '
-                  f'echo {MARK}; exec "$0" -u "$2"')
+        script = ('if [ -n "$1" ]; then "$0" echo "[1/2] Requirements install"; "$0" -m pip install --no-cache-dir --progress-bar off --upgrade --target "$HOME/.deps" -r "$1" || exit 1; fi; '
+                  f'echo "[2/2] Bot start"; echo {MARK}; exec "$0" -u "$2"')
         kw = {}
         if IS_ROOT:
+            for folder in (Path(sys.prefix), DATA_DIR):
+                for x in (folder, *folder.parents):
+                    if not x.stat().st_mode & 0o001:
+                        raise RuntimeError(f"{x} बंद folder है, बॉट user अंदर नहीं जा सकता। sudo bash install.sh चलाएँ।")
             u = self._uid(pid)
             for base, dirs, files in os.walk(d):
                 for n in dirs + files:
@@ -92,7 +100,7 @@ class LocalRunner:
         f = self._dir(pid, META) / "log"
         if not f.is_file(): return ""
         with f.open("rb") as h:
-            head = h.read(20000)
+            head = h.read(2_000_000)
             h.seek(max(0, f.stat().st_size - 8000))
             return head, h.read().decode(errors="ignore")
 

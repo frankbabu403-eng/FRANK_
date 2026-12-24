@@ -4,22 +4,20 @@ import httpx
 from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as M, WebAppInfo
 from telegram.ext import CommandHandler, CallbackQueryHandler, ApplicationHandlerStop
 from config import *
+import config
 import core
+import scanner
 
 STEPS = ["Files check", "Variables load", "Server तैयार", "Requirements install", "Bot start", "Online check"]
 BUSY = set()
 
 
 def missing_keys(uid, pid):
-    """Env keys the code reads but the user has not saved yet."""
-    d = DATA_DIR / "projects" / pid
-    found = set()
-    for f in d.rglob("*.py"):
-        if ".deps" not in f.parts and not f.is_symlink() and f.stat().st_size < 1_000_000:
-            found |= set(re.findall(r"""(?:getenv\(|environ\.get\(|environ\[)\s*["']([A-Z][A-Z0-9_]+)["']""",
-                                    f.read_text(errors="ignore")))
+    """Required env keys that the user has not saved yet."""
+    roots = [DATA_DIR / "projects" / pid, RUNNER_DATA / str(uid) / pid]
+    d = next((r for r in roots if r.is_dir()), None)
     have = set(core.db.list_env_full(uid, None)) | set(core.db.list_env_full(uid, pid))
-    return sorted(found - have - {"PATH", "HOME", "PORT"})
+    return [k for k in scanner.scan(d)["required"] if k not in have] if d else []
 
 
 def card(n, secs):
@@ -83,8 +81,8 @@ async def commands(update, ctx):
     if cmd == "app":
         link = f"https://t.me/{ctx.bot.username}?start=app"
         rows = [[B("📤 Forward / Share", url=f"https://t.me/share/url?url={link}")]]
-        if MINI_APP_URL and m.chat.type == "private":
-            rows.insert(0, [B("🌈 Open Mini App", web_app=WebAppInfo(MINI_APP_URL))])
+        if config.MINI_APP_URL and m.chat.type == "private":
+            rows.insert(0, [B("🌈 Open Mini App", web_app=WebAppInfo(config.MINI_APP_URL))])
         await m.reply_text(f"🔗 Mini App link:\n{link}", reply_markup=M(rows))
     elif cmd in ("setlogger", "removelogger", "setwelcome") and owner:
         if cmd == "setwelcome":

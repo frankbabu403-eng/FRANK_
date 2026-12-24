@@ -51,7 +51,9 @@ def api_link(request:Request):
 def api_projects(request:Request):
     uid=user_id(request); items=core.projects(uid)
     from features import missing_keys
-    for p in items: p["missing"]=missing_keys(uid,p["project_id"])
+    for p in items:
+        p["missing"]=missing_keys(uid,p["project_id"])
+        p["info"]=json.loads(core.db.setting(f"scan:{p['project_id']}") or "{}")
     return {"projects":items,"limit":str(core.max_projects_for(uid)),"account":core.db.setting(f"acct:{uid}")}
 
 @app.post("/api/account")
@@ -74,7 +76,7 @@ def api_env(pid:str,request:Request,body:dict):
     if not p or p["user_id"]!=uid: raise HTTPException(404,"Project नहीं मिला")
     for line in str(body.get("text","")).splitlines():
         k,eq,v=line.partition("=")
-        if eq and k.strip() and v.strip(): core.db.set_env(uid,k,v.strip(),pid)
+        if eq and k.strip() and v.strip(): core.db.set_env(uid,k.strip(),v.strip(),pid)
     return {"ok":True}
 
 @app.get("/api/check")
@@ -82,6 +84,15 @@ def api_check(request:Request):
     user_id(request)
     try: return {"message":core.health()}
     except Exception as e: raise HTTPException(500,str(e))
+
+@app.get("/api/projects/{pid}/live")
+def api_live(pid:str,request:Request):
+    uid=user_id(request); p=core.db.get_project(pid)
+    if not p or p["user_id"]!=uid: raise HTTPException(404,"Project नहीं मिला")
+    try:
+        return {"status":core.runner.status(uid,pid).get("status","unknown"),
+                "logs":core.runner.logs(uid,pid).get("logs","")[-4000:]}
+    except Exception as e: raise HTTPException(502,str(e))
 
 @app.post("/api/upload")
 def api_upload(request:Request,file:UploadFile=File(...)):

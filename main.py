@@ -23,7 +23,11 @@ from telegram.ext import (
 )
 
 from config import *
+import config
 import core
+import ui
+
+ui.install()  # har card table-border + small caps
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -47,8 +51,8 @@ def btn(text, data=None, **kw):
 
 def home_kb(uid=None):
     rows = []
-    if MINI_APP_URL:
-        rows.append([B("🌈 Open Premium Mini App", web_app=WebAppInfo(MINI_APP_URL), api_kwargs={"style": "success"})])
+    if config.MINI_APP_URL:
+        rows.append([B("🌈 Open Premium Mini App", web_app=WebAppInfo(config.MINI_APP_URL), api_kwargs={"style": "success"})])
     def x(t, d, style):
         return B(t, callback_data=d, api_kwargs={"style": style})
     rows += [
@@ -58,7 +62,7 @@ def home_kb(uid=None):
         [x("⚙️ VARIABLES", "envmenu", "primary"), x("📖 GUIDE", "guide", "primary")],
         [x("🔗 MINI APP LINK", "x:link", "success"), x("🆔 MY ID", "x:id", "primary")],
         [x("🩺 SERVER CHECK", "health", "primary"), x("💎 PREMIUM", "premium", "success")],
-        [x("🆘 SUPPORT", "support", "danger"), B("👨‍💻 DEVELOPER", url=f"https://t.me/{OWNER_USERNAME}", api_kwargs={"style": "danger"})],
+        [x("🆘 SUPPORT", "support", "danger")] + ([B("👨‍💻 DEVELOPER", url=f"https://t.me/{OWNER_USERNAME}", api_kwargs={"style": "danger"})] if OWNER_USERNAME else []),
     ]
     if uid == OWNER_ID:
         rows.append([x("📢 BROADCAST", "broadcast", "danger"), x("👑 ADMIN PANEL", "admin", "danger")])
@@ -234,7 +238,7 @@ async def show(action, uid, msg, bot, ctx=None):
         running = sum(1 for p in items if p["status"] == "running")
         text = (
             f"👑 <b>YOUR HOSTING DASHBOARD</b>\n\n"
-            f"👤 User: <b>{u.get('first_name') or 'User'}</b>\n"
+            f"👤 User: <b>{html.escape(str(u.get('first_name') or 'User'))}</b>\n"
             f"🆔 Telegram ID: <code>{uid}</code>\n\n"
             f"📦 Total Projects: <b>{own}</b> / {core.max_projects_for(uid)}\n"
             f"🟢 Running: <b>{running}</b>\n"
@@ -276,7 +280,7 @@ async def show(action, uid, msg, bot, ctx=None):
             reply_markup=M(
                 [
                     [B("Open Support", url=SUPPORT_URL)],
-                    [B("Developer", url=f"https://t.me/{OWNER_USERNAME}")],
+                    *([[B("Developer", url=f"https://t.me/{OWNER_USERNAME}")]] if OWNER_USERNAME else []),
                     [btn("🏠 Home", "home")],
                 ]
             ),
@@ -309,7 +313,7 @@ async def show(action, uid, msg, bot, ctx=None):
         else:
             lines = []
             for n in notes:
-                lines.append(f"{'📩' if not n['read'] else '✅'} <b>{n['title']}</b>\n{n['body'][:120]}")
+                lines.append(f"{'📩' if not n['read'] else '✅'} <b>{html.escape(str(n['title']))}</b>\n{html.escape(str(n['body'][:120]))}")
             text = "🔔 <b>NOTIFICATIONS</b>\n\n" + "\n\n".join(lines)
             core.db.mark_notifications_read(uid)
         return await msg.reply_text(
@@ -367,7 +371,7 @@ async def show(action, uid, msg, bot, ctx=None):
         users = core.db.users()[:30]
         lines = [
             f"{'🚫' if u['suspended'] else '✅'} <code>{u['user_id']}</code> "
-            f"@{u['username'] or '—'} · {u['plan']}"
+            f"@{html.escape(str(u['username'] or '—'))} · {u['plan']}"
             for u in users
         ]
         text = "👥 <b>USERS</b> (latest 30)\n\n" + ("\n".join(lines) or "No users")
@@ -378,7 +382,7 @@ async def show(action, uid, msg, bot, ctx=None):
 
     if action == "admin_running" and uid == OWNER_ID:
         items = [p for p in core.db.all_projects() if p["status"] == "running"]
-        lines = [f"🟢 {p['name'][:30]} · u={p['user_id']} · {p['project_id']}" for p in items[:25]]
+        lines = [f"🟢 {html.escape(str(p['name'][:30]))} · u={p['user_id']} · {p['project_id']}" for p in items[:25]]
         return await msg.reply_text(
             "🟢 <b>RUNNING PROJECTS</b>\n\n" + ("\n".join(lines) or "None"),
             reply_markup=M([[btn("🔙 Admin", "admin")]]),
@@ -387,7 +391,7 @@ async def show(action, uid, msg, bot, ctx=None):
 
     if action == "admin_stopped" and uid == OWNER_ID:
         items = [p for p in core.db.all_projects() if p["status"] != "running"]
-        lines = [f"⚪ {p['name'][:30]} · {p['status']} · {p['project_id']}" for p in items[:25]]
+        lines = [f"⚪ {html.escape(str(p['name'][:30]))} · {p['status']} · {p['project_id']}" for p in items[:25]]
         return await msg.reply_text(
             "🔴 <b>STOPPED / OTHER</b>\n\n" + ("\n".join(lines) or "None"),
             reply_markup=M([[btn("🔙 Admin", "admin")]]),
@@ -516,7 +520,7 @@ async def text_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         core.db.set_env(uid, key, val, None)
         core.db.activity(uid, "env_add", key)
         return await m.reply_text(
-            f"✅ Variable <b>{key}</b> saved (encrypted).",
+            f"✅ Variable <b>{html.escape(key)}</b> saved (encrypted).",
             reply_markup=M([[btn("🔐 Env Menu", "envmenu")]]),
             parse_mode="HTML",
         )
@@ -527,7 +531,7 @@ async def text_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         try:
             new_name = await asyncio.to_thread(core.rename, uid, pid, t.strip())
             return await m.reply_text(
-                f"✅ Renamed to <b>{new_name}</b>",
+                f"✅ Renamed to <b>{html.escape(str(new_name))}</b>",
                 reply_markup=project_kb(pid),
                 parse_mode="HTML",
             )
@@ -543,9 +547,9 @@ async def text_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         "Menu": "home",
     }
     for key, act in mapping.items():
-        if key in t:
+        if key in t or ui.small_caps(key) in t:
             return await show(act, uid, m, ctx.bot, ctx)
-    if "Support" in t:
+    if "Support" in t or ui.small_caps("Support") in t:
         return await show("support", uid, m, ctx.bot, ctx)
 
 
@@ -582,20 +586,22 @@ async def document(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
     tmp = tempfile.mkdtemp()
     try:
+        if (m.document.file_size or 0) > MAX_UPLOAD_MB * 1024 * 1024:
+            return await m.reply_text(f"❌ File {MAX_UPLOAD_MB} MB se badi hai.")
         name = Path(m.document.file_name or "main.py").name
         path = Path(tmp) / name
         await (await m.document.get_file()).download_to_drive(path)
         pid = await asyncio.to_thread(core.add_project, uid, path, name)
         await m.reply_text(
             f"✅ <b>Project uploaded successfully!</b>\n\n"
-            f"📦 Name: <b>{name}</b>\n"
+            f"📦 Name: <b>{html.escape(name)}</b>\n"
             f"🆔 ID: <code>{pid}</code>\n\n"
             "अब ▶️ START दबाकर bot चला सकते हो।",
             reply_markup=project_kb(pid),
             parse_mode="HTML",
         )
     except Exception as e:
-        await m.reply_text(f"❌ Upload failed:\n<code>{str(e)[:600]}</code>", parse_mode="HTML")
+        await m.reply_text(f"❌ Upload failed:\n<code>{html.escape(str(e)[:600])}</code>", parse_mode="HTML")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -627,7 +633,7 @@ async def callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if not target:
             return await q.message.reply_text("Variable नहीं मिला।")
         return await q.message.reply_text(
-            f"🔑 <b>{target['key']}</b>\n"
+            f"🔑 <b>{html.escape(str(target['key']))}</b>\n"
             f"Value is encrypted and hidden for security.\n"
             f"Created: {target.get('created_at', '—')}",
             reply_markup=M(
@@ -670,9 +676,9 @@ async def callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                 pass
             icon = ICON.get(p["status"], "⚪")
             return await q.message.reply_text(
-                f"📦 <b>{p['name']}</b>\n\n"
+                f"📦 <b>{html.escape(str(p['name']))}</b>\n\n"
                 f"🆔 <code>{pid}</code>\n"
-                f"🐍 Entry: <code>{p['main_file']}</code>\n"
+                f"🐍 Entry: <code>{html.escape(str(p['main_file']))}</code>\n"
                 f"Status: {icon} <b>{p['status'].upper()}</b>\n"
                 f"Created: {p.get('created_at', '—')}\n"
                 f"Last start: {p.get('last_start') or '—'}\n"
@@ -692,7 +698,7 @@ async def callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             except Exception as e:
                 live = f"error: {e}"
             return await q.message.reply_text(
-                f"📊 <b>STATUS</b>\n\nProject: {p['name']}\nStatus: <b>{live}</b>",
+                f"📊 <b>STATUS</b>\n\nProject: {html.escape(str(p['name']))}\nStatus: <b>{html.escape(str(live))}</b>",
                 reply_markup=project_kb(pid),
                 parse_mode="HTML",
             )
@@ -739,12 +745,12 @@ async def callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             await q.message.reply_text("🗑 Project deleted successfully.", parse_mode="HTML")
         else:
             await q.message.reply_text(
-                f"✅ Action complete\nStatus: <b>{out}</b>",
+                f"✅ Action complete\nStatus: <b>{html.escape(str(out))}</b>",
                 reply_markup=project_kb(pid),
                 parse_mode="HTML",
             )
     except Exception as e:
-        await q.message.reply_text(f"❌ <code>{str(e)[:600]}</code>", parse_mode="HTML")
+        await q.message.reply_text(f"❌ <code>{html.escape(str(e)[:600])}</code>", parse_mode="HTML")
 
 
 async def logger(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
@@ -772,8 +778,9 @@ def build_application():
             command,
         )
     )
-    import features
+    import features, extras
     features.register(app)
+    extras.register(app)  # sirf owner commands (/users, /backup)
     app.add_handler(CallbackQueryHandler(callback))
     app.add_handler(MessageHandler(filters.Document.ALL, document))
     app.add_handler(MessageHandler(filters.ALL, logger), group=1)

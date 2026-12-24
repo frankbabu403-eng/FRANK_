@@ -1,8 +1,11 @@
 import asyncio
 import uvicorn
 from telegram import BotCommand, MenuButtonWebApp, WebAppInfo
-from config import PORT, MINI_APP_URL, OWNER_ID
+import config
+from config import PORT, OWNER_ID
+import os, re, shutil, subprocess, threading
 import core
+import html as _html
 
 
 async def watch(bot):
@@ -23,7 +26,7 @@ async def watch(bot):
                     try:
                         await bot.send_message(
                             p["user_id"],
-                            f"🔴 आपका project <b>{p['name']}</b> crash हो गया।\nLogs देखें।",
+                            f"🔴 आपका project <b>{_html.escape(str(p['name']))}</b> crash हो गया।\nLogs देखें।",
                             parse_mode="HTML",
                         )
                     except Exception:
@@ -48,10 +51,30 @@ async def watch(bot):
         await asyncio.sleep(25)
 
 
+def tunnel():
+    """No domain on a VPS? Get a free HTTPS URL from a Cloudflare quick tunnel."""
+    exe = shutil.which("cloudflared")
+    if config.MINI_APP_URL or not exe or os.getenv("TUNNEL", "1") != "1":
+        return
+    ready, proc = threading.Event(), subprocess.Popen(
+        [exe, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{PORT}"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    def drain():
+        for line in proc.stderr:
+            m = re.search(r"https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com", line)
+            if m and not ready.is_set():
+                config.MINI_APP_URL = m.group(0)
+                ready.set()
+    threading.Thread(target=drain, daemon=True).start()
+    ready.wait(40)
+
+
 async def serve():
     from main import build_application
     from webapp import app as web
 
+    await asyncio.to_thread(tunnel)
+    print("Mini App:", config.MINI_APP_URL or "OFF (HTTPS URL नहीं है)")
     bot = build_application()
     async with bot:
         await bot.start()
@@ -81,10 +104,13 @@ async def serve():
                 ]
             ]
         )
-        if MINI_APP_URL:
-            await bot.bot.set_chat_menu_button(
-                menu_button=MenuButtonWebApp("Frank Hosting", WebAppInfo(MINI_APP_URL))
-            )
+        if config.MINI_APP_URL:
+            try:
+                await bot.bot.set_chat_menu_button(
+                    menu_button=MenuButtonWebApp("Frank Hosting", WebAppInfo(config.MINI_APP_URL))
+                )
+            except Exception as e:
+                print("menu button:", e)
         await asyncio.to_thread(core.resume)
         task = asyncio.create_task(watch(bot.bot))
         try:

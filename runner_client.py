@@ -20,8 +20,9 @@ class RunnerClient:
     def upload(self, uid, pid, archive_path, name, main):
         with open(archive_path,"rb") as f:
             return self._request("POST","/v1/projects/upload",data={"user_id":str(uid),"project_id":pid,"name":name,"main_file":main},files={"file":(name,f,"application/zip")})
-    def action(self, method, uid, pid):
-        return self._request("POST",f"/v1/projects/{pid}/{method}",json={"user_id":uid})
+    def action(self, method, uid, pid, env=None):
+        return self._request("POST",f"/v1/projects/{pid}/{method}",
+                             json={"user_id":uid, "env": env or {}})
     def status(self,uid,pid):
         return self._request("GET",f"/v1/projects/{pid}/status",params={"user_id":uid})
     def logs(self,uid,pid):

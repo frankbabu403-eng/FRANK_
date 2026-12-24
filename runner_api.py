@@ -29,6 +29,7 @@ def container(uid,pid):
 
 class Owner(BaseModel):
     user_id:int
+    env:dict = {}
 
 @app.get("/health")
 def health(): return {"ok":True,"service":"frank-runner"}
@@ -84,14 +85,20 @@ def control(pid:str,action:str,body:Owner,authorization:str=Header(default="")):
         candidates=[d/x for x in ("main.py","bot.py","app.py","run.py") if (d/x).is_file()]
         if not candidates: raise HTTPException(400,"No startup file found")
         main=candidates[0]
-    rel=main.relative_to(d).as_posix()
+    main=main.resolve()
+    if not main.is_relative_to(d.resolve()): raise HTTPException(400,"Invalid startup file")
+    rel=main.relative_to(d.resolve()).as_posix()
     quoted=shlex.quote(rel)
-    cmd=(f"python -m pip install --disable-pip-version-check --no-cache-dir --target=/tmp/sitepkgs -r requirements.txt && "
-         f"PYTHONPATH=/tmp/sitepkgs python -u {quoted}") if (d/"requirements.txt").exists() else f"python -u {quoted}"
+    req=main.parent/"requirements.txt"
+    if not req.is_file() and (d/"requirements.txt").is_file(): req=d/"requirements.txt"
+    cmd=(f"python -m pip install --disable-pip-version-check --no-cache-dir --target=/tmp/sitepkgs -r {shlex.quote(req.relative_to(d.resolve()).as_posix())} && "
+         f"PYTHONPATH=/tmp/sitepkgs python -u {quoted}") if req.is_file() else f"python -u {quoted}"
+    env={str(k):str(v) for k,v in (body.env or {}).items()
+         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", str(k))}
     try:
         c=client.containers.run(IMAGE,["sh","-lc",cmd],name=f"fh-{body.user_id}-{pid}",detach=True,
           working_dir="/work",volumes={str(d):{"bind":"/work","mode":"rw"}},
-          network_disabled=False,mem_limit=MEMORY,nano_cpus=int(CPU*1e9),pids_limit=PIDS,
+          network_disabled=False,environment=env,mem_limit=MEMORY,nano_cpus=int(CPU*1e9),pids_limit=PIDS,
           read_only=True,user="10001:10001",cap_drop=["ALL"],
           security_opt=["no-new-privileges:true"],tmpfs={"/tmp":"rw,noexec,nosuid,size=256m,mode=1777"},
           restart_policy={"Name":"on-failure","MaximumRetryCount":3},labels={"managed_by":"frank-hosting","owner":str(body.user_id)})

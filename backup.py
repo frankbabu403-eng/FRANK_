@@ -30,7 +30,9 @@ async def restore(bot):
         if pin and pin.document and pin.document.file_name==NAME:
             data=await (await pin.document.get_file()).download_as_bytearray()
             with zipfile.ZipFile(io.BytesIO(bytes(data))) as z, tempfile.TemporaryDirectory() as t:
-                z.extractall(DATA_DIR,[n for n in z.namelist() if n!=DB_PATH.name])
+                safe=[n for n in z.namelist() if n!=DB_PATH.name
+                      and not n.startswith(('/', '\\')) and '..' not in n.replace('\\','/').split('/')]
+                z.extractall(DATA_DIR,safe)
                 src,dst=sqlite3.connect(z.extract(DB_PATH.name,t)),core.db.connect()
                 src.backup(dst); src.close(); dst.close()
             core.db.init(); logging.info('backup restored')

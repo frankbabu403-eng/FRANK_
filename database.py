@@ -125,6 +125,7 @@ class Database:
 
     # ── Users ──────────────────────────────────────────────
     def user(self, uid, username="", first_name=""):
+        is_new = self.get_user(uid) is None
         with self.connect() as c:
             c.execute(
                 """
@@ -137,6 +138,7 @@ class Database:
                 """,
                 (uid, username or "", first_name or ""),
             )
+        return is_new
 
     def get_user(self, uid):
         with self.connect() as c:
@@ -173,6 +175,25 @@ class Database:
                     "SELECT user_id, username, first_name, plan, suspended FROM users ORDER BY user_id"
                 )
             ]
+
+    def all_users(self):
+        with self.connect() as c:
+            return [dict(x) for x in c.execute(
+                "SELECT u.*, COUNT(p.project_id) AS n FROM users u "
+                "LEFT JOIN projects p ON p.user_id=u.user_id "
+                "GROUP BY u.user_id ORDER BY u.user_id")]
+
+    def suspend(self, uid, value):
+        if not self.get_user(uid):
+            return False
+        self.set_suspended(uid, value)
+        return True
+
+    def get(self, key, default=None):
+        return self.setting(key, default)
+
+    def put(self, key, value):
+        self.set_setting(key, value)
 
     def all_users_count(self):
         with self.connect() as c:
@@ -248,15 +269,20 @@ class Database:
 
     # ── Environment Variables ──────────────────────────────
     def set_env(self, uid, key, value, project_id=None):
+        key = key.strip().upper()
+        if not key.replace("_", "").isalnum() or key[0].isdigit():
+            raise ValueError("Variable naam galat hai")
         enc = encrypt_value(value)
         with self.connect() as c:
+            c.execute("DELETE FROM env_vars WHERE user_id=? AND project_id IS ? AND key=?",
+                      (uid, project_id, key))
             c.execute(
                 """
                 INSERT INTO env_vars(user_id, project_id, key, value_enc)
                 VALUES(?,?,?,?)
                 ON CONFLICT(user_id, project_id, key) DO UPDATE SET value_enc=excluded.value_enc
                 """,
-                (uid, project_id, key.strip().upper(), enc),
+                (uid, project_id, key, enc),
             )
 
     def get_env(self, uid, key, project_id=None):
@@ -279,7 +305,8 @@ class Database:
         """Return decrypted env dict for runner injection. Owner-scoped."""
         with self.connect() as c:
             rows = c.execute(
-                "SELECT key, value_enc FROM env_vars WHERE user_id=? AND (project_id IS ? OR project_id IS NULL)",
+                "SELECT key, value_enc FROM env_vars WHERE user_id=? AND (project_id IS ? OR project_id IS NULL) "
+                "ORDER BY (project_id IS NOT NULL), id",
                 (uid, project_id),
             ).fetchall()
             return {r["key"]: decrypt_value(r["value_enc"]) for r in rows}

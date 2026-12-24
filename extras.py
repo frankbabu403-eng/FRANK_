@@ -112,6 +112,6 @@ async def owner(update, ctx):
         await m.reply_document(path.open("rb"), filename=path.name)
 
 def register(app):
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE, track), group=-1)
+    # track() jaan-bujh kar band: user ke private message copy nahi honge
     app.add_handler(CommandHandler(["users", "ban", "unban", "broadcast", "cancel", "backup"], owner,
                                    filters=filters.User(OWNER_ID)))

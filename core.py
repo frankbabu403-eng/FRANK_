@@ -1,6 +1,8 @@
 """Shared hosting logic. Multi-user execution requires a separately secured Docker runner."""
 import os
 import threading
+import json
+import scanner
 import httpx
 import shutil
 import tempfile
@@ -55,6 +57,12 @@ def add_repo(uid, owner, repo, ref):
         return add_project(uid, path, path.name)
 
 
+def wanted(pid):
+    p = db.get_project(pid)
+    return bool(p and (p["status"] in ("running", "deploying")
+                       or db.setting(f"autorun:{pid}") == "1"))
+
+
 def max_projects_for(uid):
     if uid == OWNER_ID:
         return Unlimited(10**9)
@@ -63,10 +71,10 @@ def max_projects_for(uid):
 
 def find_main(d: Path):
     for name in ("main.py", "bot.py", "app.py", "run.py"):
-        hits = sorted(d.rglob(name), key=lambda p: len(p.parts))
+        hits = sorted(scanner.files(d, name), key=lambda p: len(p.parts))
         if hits:
             return hits[0].relative_to(d).as_posix()
-    hits = sorted(d.rglob("*.py"), key=lambda p: len(p.parts))
+    hits = sorted(scanner.files(d, "*.py"), key=lambda p: len(p.parts))
     return hits[0].relative_to(d).as_posix() if hits else None
 
 
@@ -107,11 +115,20 @@ def add_project(uid, src, filename):
         if not main:
             raise ValueError("कोई Python startup file नहीं मिली।")
 
+        shutil.rmtree(content / "__MACOSX", ignore_errors=True)
+        secrets_found = {}
+        for f in list(scanner.files(content, ".env")):
+            secrets_found.update(scanner.read_env(f))
+            f.unlink()
+        info = scanner.prepare(content, main)
         archive = shutil.make_archive(str(Path(t) / "project"), "zip", content)
         pid = db.create_project(uid, Path(filename).stem[:60], main)
         try:
             runner.upload(uid, pid, archive, filename, main)
-            # inject user env vars if runner supports it later
+            for k, v in secrets_found.items():
+                if v:
+                    db.set_env(uid, k, v, pid)
+            db.set_setting(f"scan:{pid}", json.dumps(info))
             log(f"📦 Upload: {filename} → {pid} (user {uid})")
             db.event(pid, uid, "upload", filename)
             db.activity(uid, "upload", f"{filename} → {pid}")
@@ -140,7 +157,10 @@ def control(uid, pid, action):
     if action not in ("start", "stop", "restart"):
         raise ValueError("गलत action")
 
-    result = runner.action(action, uid, pid)
+    if RUNNER_MODE == "remote" and action in ("start", "restart"):
+        result = runner.action(action, uid, pid, env=db.list_env_full(uid, pid))
+    else:
+        result = runner.action(action, uid, pid)
     status = result.get("status", "unknown")
     db.set_status(pid, status)
     log(f"⚙️ {action}: {p['name']} [{pid}] user {uid} → {status}")
@@ -178,7 +198,11 @@ def resume():
             try:
                 live = runner.status(p["user_id"], p["project_id"]).get("status")
                 if live not in ("running", "restarting"):
-                    runner.action("start", p["user_id"], p["project_id"])
+                    if RUNNER_MODE == "remote":
+                        runner.action("start", p["user_id"], p["project_id"],
+                                      env=db.list_env_full(p["user_id"], p["project_id"]))
+                    else:
+                        runner.action("start", p["user_id"], p["project_id"])
             except Exception as e:
                 db.event(p["project_id"], p["user_id"], "recovery_error", str(e))
 

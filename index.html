@@ -414,7 +414,7 @@ async function load() {
           <div class="name">${esc(x.name)}</div>
           <span class="status ${esc(x.status)}">${esc(x.status).toUpperCase()}</span>
         </div>
-        <div class="meta">ID: ${esc(x.project_id)} · Entry: ${esc(x.main_file)}</div>
+        <div class="meta">${x.info.type ? esc(x.info.type) + (x.missing.length ? ' · बाकी: ' + esc(x.missing.join(', ')) : ' · variables पूरे') + '<br>' : ''}ID: ${esc(x.project_id)} · Entry: ${esc(x.main_file)}</div>
         ${x.status === 'deploying' ? '<div class="bar"></div><div class="meta">Install / start हो रहा है…</div>' : ''}
         ${x.missing.length ? `<textarea class="field" rows="3" id="e${esc(x.project_id)}">${esc(x.missing.map(k => k + '=').join('\n'))}</textarea><button class="action purple" style="width:100%;margin-bottom:8px" onclick="env('${esc(x.project_id)}')">🔐 Variables Save</button>` : ''}
         <div class="buttons">
@@ -445,10 +445,27 @@ async function act(id, a) {
     } else {
       say('✓ ' + (d.result || a + ' done'));
     }
+    if (a === 'start' || a === 'restart' || a === 'logs') watch(id);
     await load();
   } catch (e) {
     say('❌ ' + e.message);
   }
+}
+
+let timer;
+function watch(id) {
+  clearTimeout(timer);
+  const tick = async () => {
+    try {
+      const d = await api(`/api/projects/${id}/live`);
+      const step = d.status === 'running' ? '🟢 Bot online (process चल रहा है)' : d.status === 'deploying' ? (d.logs.includes('[2/2]') ? '⏳ Bot start हो रहा है' : '📦 Install हो रहा है') : '🔴 ' + d.status;
+      $('logs').textContent = step + '\n\n' + d.logs;
+      $('logs').scrollTop = $('logs').scrollHeight;
+      if (['running', 'deploying'].includes(d.status)) timer = setTimeout(tick, 2000);
+    } catch (e) { say('❌ ' + e.message); }
+  };
+  tick();
+  $('logs').scrollIntoView({ behavior: 'smooth' });
 }
 
 function del(id) {
