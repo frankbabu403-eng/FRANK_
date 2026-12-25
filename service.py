@@ -107,7 +107,7 @@ async def serve():
         if config.MINI_APP_URL:
             try:
                 await bot.bot.set_chat_menu_button(
-                    menu_button=MenuButtonWebApp("Frank Hosting", WebAppInfo(config.MINI_APP_URL))
+                    menu_button=MenuButtonWebApp("🚀 Host App", WebAppInfo(config.MINI_APP_URL))
                 )
             except Exception as e:
                 print("menu button:", e)

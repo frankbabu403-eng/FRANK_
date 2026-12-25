@@ -20,13 +20,29 @@ def missing_keys(uid, pid):
     return [k for k in scanner.scan(d)["required"] if k not in have] if d else []
 
 
+def add_package(pid, name):
+    p = core.db.get_project(pid)
+    d = DATA_DIR / "projects" / pid
+    if not p or not d.is_dir():
+        return False
+    base = (d / p["main_file"]).parent
+    if p["main_file"].endswith("/__main__.py"):
+        base = base.parent
+    req = base / "requirements.txt"
+    old = req.read_text(errors="ignore") if req.is_file() else ""
+    if name in old.split():
+        return False
+    req.write_text(old.rstrip() + "\n" + name + "\n")
+    return True
+
+
 def card(n, secs):
     bar = "🟩" * n + "⬜" * (6 - n)
     rows = [f"{'✅' if i < n else '⏳' if i == n else '▫️'} {i+1}. {s}" for i, s in enumerate(STEPS)]
     return f"🚀 <b>DEPLOYING</b>\n{bar}  {n}/6\n\n" + "\n".join(rows) + f"\n\n⏱ {secs} सेकंड"
 
 
-async def deploy(msg, uid, pid, action):
+async def deploy(msg, uid, pid, action, tries=0):
     from main import project_kb
     if pid in BUSY:
         return
@@ -54,9 +70,14 @@ async def deploy(msg, uid, pid, action):
             core.log(f"🟢 Online: {pid} (user {uid})")
         else:
             logs = (await asyncio.to_thread(core.runner.logs, uid, pid)).get("logs", "")[-1500:]
+            pkg = re.search(r"No module named '(\w+)", logs)
+            if pkg and pkg[1] in scanner.PKG and tries < 3 and add_package(pid, scanner.PKG[pkg[1]]):
+                BUSY.discard(pid)
+                await m.edit_text(f"📦 {scanner.PKG[pkg[1]]} जोड़कर दोबारा start हो रहा है…")
+                return await deploy(msg, uid, pid, "restart", tries + 1)
             need = missing_keys(uid, pid)
             hint = f"\n\nये variables डालें:\n<code>/env {pid}\n" + "\n".join(k + "=" for k in need) + "</code>" if need else ""
-            await m.edit_text(f"❌ <b>Status: {st}</b>\n<code>{html.escape(logs)}</code>{hint}", parse_mode="HTML", reply_markup=project_kb(pid))
+            await m.edit_text(f"❌ <b>Status: {st}</b>\n<pre>{html.escape(logs)}</pre>{hint}", parse_mode="HTML", reply_markup=project_kb(pid))
     except Exception as e:
         await msg.reply_text(f"❌ {e}")
     finally:
@@ -84,6 +105,10 @@ async def commands(update, ctx):
         if config.MINI_APP_URL and m.chat.type == "private":
             rows.insert(0, [B("🌈 Open Mini App", web_app=WebAppInfo(config.MINI_APP_URL))])
         await m.reply_text(f"🔗 Mini App link:\n{link}", reply_markup=M(rows))
+    elif cmd == "setsticker" and owner:
+        v = m.reply_to_message and m.reply_to_message.sticker
+        if v: core.db.set_setting("sticker", v.file_id)
+        await m.reply_text("✅ Sticker सेव हो गया।" if v else "किसी sticker पर reply करके /setsticker भेजें।")
     elif cmd in ("setlogger", "removelogger", "setwelcome") and owner:
         if cmd == "setwelcome":
             v = m.reply_to_message and m.reply_to_message.video
@@ -148,5 +173,5 @@ async def extra(update, ctx):
 
 def register(app):
     app.add_handler(CallbackQueryHandler(extra, pattern=r"^x:"), group=-1)
-    app.add_handler(CommandHandler(["app", "setlogger", "removelogger", "setwelcome", "env", "repo"], commands), group=-1)
+    app.add_handler(CommandHandler(["app", "setsticker", "setlogger", "removelogger", "setwelcome", "env", "repo"], commands), group=-1)
     app.add_handler(CallbackQueryHandler(on_start, pattern=r"^(start|restart):"), group=-1)

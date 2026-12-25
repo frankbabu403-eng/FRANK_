@@ -1,5 +1,6 @@
 """Shared hosting logic. Multi-user execution requires a separately secured Docker runner."""
 import os
+import re
 import threading
 import json
 import scanner
@@ -69,18 +70,70 @@ def max_projects_for(uid):
     return db.max_projects(uid)
 
 
+TOKEN_RE = re.compile(r"(?<![\w-])\d{6,12}:[A-Za-z0-9_-]{30,}")
+JUNK = {"__MACOSX", "__pycache__", "venv", ".venv", ".git", "node_modules", ".deps"}
+
+
+def unzip(src, dest, depth=0, total=0):
+    """Safe extract: Windows paths theek, junk skip, ZIP ke andar ZIP bhi khulta hai."""
+    with zipfile.ZipFile(src) as z:
+        for i in z.infolist():
+            p = PurePosixPath(i.filename.replace("\\", "/"))
+            if p.is_absolute() or ".." in p.parts:
+                raise ValueError("ZIP में unsafe path है।")
+            if i.is_dir() or not p.parts or JUNK & set(p.parts):
+                continue
+            if i.flag_bits & 1:
+                raise ValueError("ZIP पर password लगा है। बिना password वाली ZIP भेजें।")
+            total += i.file_size
+            if total > MAX_ZIP_UNPACK_MB * 1024 * 1024:
+                raise ValueError("ZIP extract होने के बाद बहुत बड़ी है।")
+            out = dest.joinpath(*p.parts)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(z.read(i))
+    if depth < 2 and not any(f.name.lower().endswith((".py", ".py.txt")) for f in dest.rglob("*")):
+        for inner in list(dest.rglob("*.zip")):
+            unzip(inner, inner.parent, depth + 1, total)
+            inner.unlink()
+
+
+def normalize(d):
+    """main.PY या main.py.txt जैसे नाम ठीक करो।"""
+    for f in list(d.rglob("*")):
+        low = f.name.lower()
+        if f.is_file() and low.endswith((".py", ".py.txt")):
+            new = f.with_name((f.name[:-4] if low.endswith(".txt") else f.name)[:-3] + ".py")
+            if new != f and not new.exists():
+                f.rename(new)
+
+
 def find_main(d: Path):
-    for name in ("main.py", "bot.py", "app.py", "run.py"):
-        hits = sorted(scanner.files(d, name), key=lambda p: len(p.parts))
-        if hits:
-            return hits[0].relative_to(d).as_posix()
-    hits = sorted(scanner.files(d, "*.py"), key=lambda p: len(p.parts))
-    return hits[0].relative_to(d).as_posix() if hits else None
+    pys = sorted((p for p in d.rglob("*.py") if p.is_file() and not JUNK & set(p.relative_to(d).parts)),
+                 key=lambda p: (len(p.relative_to(d).parts), p.name))
+    if not pys:
+        return None
+    rel = lambda p: p.relative_to(d).as_posix()
+    for proc in sorted(d.rglob("Procfile"), key=lambda p: len(p.parts)):
+        m = re.search(r"python3?\s+(?:-u\s+)?(-m\s+)?([\w./-]+)", proc.read_text(errors="ignore"))
+        if m:
+            t = proc.parent / (m[2].replace(".", "/") + "/__main__.py" if m[1] else m[2])
+            if t in pys:
+                return rel(t)
+    for name in ("main.py", "bot.py", "app.py", "run.py", "start.py", "index.py", "__main__.py"):
+        for p in pys:
+            if p.name == name:
+                return rel(p)
+    for p in pys:
+        if re.search(r"__main__|run_polling|infinity_polling|start_polling|\.run\(", p.read_text(errors="ignore")):
+            return rel(p)
+    return rel(pys[0])
 
 
-def add_project(uid, src, filename):
+def add_project(uid, src, filename, token=""):
     db.user(uid)
     ext = Path(filename).suffix.lower()
+    if filename.lower().endswith(".py.txt"):
+        ext = ".py"
     if ext not in (".py", ".zip"):
         raise ValueError("सिर्फ .py या .zip file भेजें।")
 
@@ -99,28 +152,35 @@ def add_project(uid, src, filename):
         if ext == ".py":
             shutil.copy2(src, content / "main.py")
         else:
-            with zipfile.ZipFile(src) as z:
-                infos = z.infolist()
-                total = 0
-                for i in infos:
-                    p = PurePosixPath(i.filename.replace("\\", "/"))
-                    if p.is_absolute() or ".." in p.parts:
-                        raise ValueError("ZIP में unsafe path है।")
-                    total += i.file_size
-                    if total > MAX_ZIP_UNPACK_MB * 1024 * 1024:
-                        raise ValueError("ZIP extract होने के बाद बहुत बड़ी है।")
-                z.extractall(content)
+            try:
+                unzip(src, content)
+            except zipfile.BadZipFile:
+                raise ValueError("ZIP खराब है। दोबारा ZIP बनाकर भेजें।")
 
+        normalize(content)
         main = find_main(content)
         if not main:
-            raise ValueError("कोई Python startup file नहीं मिली।")
+            seen = ", ".join(f.name for f in list(content.rglob("*"))[:8] if f.is_file())
+            raise ValueError(f"ZIP में कोई .py file नहीं है। मिली files: {seen or 'कोई नहीं'}")
 
         shutil.rmtree(content / "__MACOSX", ignore_errors=True)
         secrets_found = {}
         for f in list(scanner.files(content, ".env")):
             secrets_found.update(scanner.read_env(f))
             f.unlink()
+        if token:  # file में गलत/पुराना token हो तब भी नया वाला चले
+            for f in scanner.files(content, "*.py"):
+                text = f.read_text(errors="surrogateescape")
+                if TOKEN_RE.search(text):
+                    f.write_text(TOKEN_RE.sub(token, text), errors="surrogateescape")
         info = scanner.prepare(content, main)
+        auto = {k: str(uid) for k in info["required"] if k == "OWNER_ID"}
+        if token:
+            auto["BOT_TOKEN"] = token
+            auto.update({k: token for k in info["required"] if "BOT_TOKEN" in k or k in ("TOKEN", "TELEGRAM_TOKEN")})
+        secrets_found = {**auto, **{k: v for k, v in secrets_found.items() if v}}
+        if token:
+            secrets_found.update({k: v for k, v in auto.items() if k != "OWNER_ID"})
         archive = shutil.make_archive(str(Path(t) / "project"), "zip", content)
         pid = db.create_project(uid, Path(filename).stem[:60], main)
         try:

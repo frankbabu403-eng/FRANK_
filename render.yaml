@@ -14,18 +14,10 @@ services:
       - key: BOT_TOKEN
         sync: false
       - key: OWNER_ID
-        value: "7708956278"
+        sync: false
       - key: RUNNER_MODE
         value: local
       - key: PUBLIC_HOSTING
         value: "1"
       - key: SECRET_KEY
         generateValue: true
-      - key: RUNNER_API_URL
-        sync: false
-      - key: RUNNER_API_TOKEN
-        sync: false
-      - key: MINI_APP_URL
-        sync: false
-      - key: LOGGER_CHANNEL_ID
-        sync: false

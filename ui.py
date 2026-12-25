@@ -64,7 +64,7 @@ def card(text, parse_mode=None):
     if text is None:
         return text, parse_mode
     text = str(text)
-    if text.startswith(BORDER_TOP):
+    if text.startswith(BORDER_TOP) or "<pre>" in text:
         return text, parse_mode
     if str(parse_mode).upper() == "HTML":
         body = _small_caps_html(text)

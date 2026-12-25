@@ -353,6 +353,7 @@ input[type=file] { display: none; }
   </div>
 
   <div class="section">⚡ Upload Project</div>
+  <input id="token" class="field" type="password" placeholder="🤖 Bot token (@BotFather से)">
   <div class="upload">
     <label>🐍 Upload .PY<input type="file" accept=".py" onchange="up(this)"></label>
     <label>📦 Upload .ZIP<input type="file" accept=".zip" onchange="up(this)"></label>
@@ -372,6 +373,7 @@ input[type=file] { display: none; }
 
   <div class="section">📋 Project Output / Logs</div>
   <pre id="logs" class="logs">Select <b>Logs</b> on any project to view live output here.</pre>
+  <button class="action red" style="width:100%;margin-top:8px" onclick="copyErr()">📋 सिर्फ Error Copy करें</button>
 
   <div class="foot">
     <b>FRANK PREMIUM HOSTING</b> ❤️<br>
@@ -386,14 +388,33 @@ tg.expand();
 try { tg.setHeaderColor('#070912'); tg.setBackgroundColor('#070912'); } catch(e){}
 
 const $ = id => document.getElementById(id);
-const say = t => { $('msg').textContent = t; };
+const say = t => { $('msg').textContent = t; if (String(t).startsWith('❌')) lastErr = t; };
+let lastErr = '', lastHtml = '';
+function onlyErrors() {
+  const lines = $('logs').textContent.split('\n');
+  const i = lines.findIndex(l => l.startsWith('Traceback'));
+  const found = i >= 0 ? lines.slice(i) : lines.filter(l => /error|exception|failed|SKIP:/i.test(l));
+  return found.join('\n').trim() || lastErr;
+}
+async function copyErr() {
+  const text = onlyErrors();
+  if (!text) return say('✓ कोई error नहीं है');
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) {
+    const t = document.createElement('textarea');
+    t.value = text; document.body.appendChild(t); t.select();
+    const ok = document.execCommand('copy'); t.remove();
+    if (!ok) return say('Copy नहीं हुआ, log को दबाकर रखें');
+  }
+  say('✓ Error copy हो गया');
+}
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 async function api(url, opt = {}) {
   opt.headers = { ...(opt.headers || {}), 'X-Telegram-Init-Data': tg.initData };
   const r = await fetch(url, opt);
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw Error(d.detail || `Server error ${r.status}`);
+  if (!r.ok) throw Error((typeof d.detail === 'string' ? d.detail : JSON.stringify(d.detail)) || `Server error ${r.status}`);
   return d;
 }
 
@@ -408,7 +429,7 @@ async function load() {
       $('list').innerHTML = `<div class="empty"><span>📂</span>No projects yet.<br>Upload a .py or .zip file to get started!</div>`;
       return;
     }
-    $('list').innerHTML = p.map(x => `
+    const html = p.map(x => `
       <article class="card">
         <div class="cardhead">
           <div class="name">${esc(x.name)}</div>
@@ -429,6 +450,7 @@ async function load() {
         </div>
       </article>
     `).join('');
+    if (html !== lastHtml || !$('list').querySelector('.card')) $('list').innerHTML = lastHtml = html;
   } catch (e) {
     say('❌ ' + e.message);
     $('list').innerHTML = `<div class="empty"><span>⚠️</span>Could not load projects.<br>${esc(e.message)}</div>`;
@@ -478,11 +500,14 @@ async function up(i) {
   if (!i.files[0]) return;
   const f = new FormData();
   f.append('file', i.files[0]);
+  f.append('token', $('token').value.trim());
   try {
     say('Uploading ' + i.files[0].name + '…');
     const d = await api('/api/upload', { method: 'POST', body: f });
-    say('✓ Uploaded · Project ID ' + d.id);
+    say(d.missing.length ? '✓ Upload हुआ · ये भरें: ' + d.missing.join(', ') : '✓ Upload हुआ · Bot start हो रहा है');
+    $('token').value = '';
     await load();
+    if (!d.missing.length) watch(d.id);
   } catch (e) {
     say('❌ ' + e.message);
   }

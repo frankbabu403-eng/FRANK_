@@ -1,6 +1,6 @@
 import os, re, json, hmac, hashlib, time
 from urllib.parse import parse_qsl
-from fastapi import FastAPI, Request, HTTPException, UploadFile, File
+from fastapi import FastAPI, Request, HTTPException, UploadFile, File, Form
 from fastapi.responses import HTMLResponse
 from pathlib import Path
 import tempfile
@@ -95,12 +95,20 @@ def api_live(pid:str,request:Request):
     except Exception as e: raise HTTPException(502,str(e))
 
 @app.post("/api/upload")
-def api_upload(request:Request,file:UploadFile=File(...)):
+def api_upload(request:Request,file:UploadFile=File(...),token:str=Form("")):
     uid=user_id(request); name=Path(file.filename or "main.py").name
     with tempfile.TemporaryDirectory() as t:
         path=Path(t)/name
         path.write_bytes(file.file.read(MAX_UPLOAD_MB*1024*1024+1))
-        try: return {"id":core.add_project(uid,path,name)}
+        token=token.strip()
+        if token and not core.TOKEN_RE.fullmatch(token): raise HTTPException(400,"Bot token का format गलत है")
+        if token and token==BOT_TOKEN: raise HTTPException(400,"Hosting bot का token नहीं, अपने bot का token डालें")
+        try:
+            pid=core.add_project(uid,path,name,token)
+            from features import missing_keys
+            need=missing_keys(uid,pid)
+            status=None if need else core.control(uid,pid,"start")
+            return {"id":pid,"missing":need,"status":status}
         except Exception as e: raise HTTPException(400,str(e))
 
 @app.post("/api/projects/{pid}/{action}")

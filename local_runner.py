@@ -69,8 +69,18 @@ class LocalRunner:
         env.update(db.list_env_full(uid, None))
         env.update(db.list_env_full(uid, pid))
         req = main.parent / "requirements.txt"
-        script = ('if [ -n "$1" ]; then "$0" echo "[1/2] Requirements install"; "$0" -m pip install --no-cache-dir --progress-bar off --upgrade --target "$HOME/.deps" -r "$1" || exit 1; fi; '
-                  f'echo "[2/2] Bot start"; echo {MARK}; exec "$0" -u "$2"')
+        run = ["-u", str(main)]
+        cwd = main.parent
+        if main.name == "__main__.py" and main.parent != d.resolve():
+            run, cwd = ["-u", "-m", main.parent.name], main.parent.parent
+            req = cwd / "requirements.txt"
+        env["PYTHONPATH"] += os.pathsep + str(cwd)
+        env.update({"LANG": "C.UTF-8", "PYTHONIOENCODING": "utf-8"})
+        pip = '"$0" -m pip install --no-cache-dir --progress-bar off --upgrade --target "$HOME/.deps"'
+        script = ('req="$1"; shift; if [ -n "$req" ]; then echo "[1/2] Requirements install"; '
+                  f'{pip} -r "$req" || {{ echo "एक-एक करके install हो रहा है"; '
+                  f'while IFS= read -r l || [ -n "$l" ]; do case "$l" in ""|-*) ;; *) {pip} "$l" || echo "SKIP: $l";; esac; done < "$req"; }}; fi; '
+                  f'echo "[2/2] Bot start"; echo {MARK}; exec "$0" "$@"')
         kw = {}
         if IS_ROOT:
             for folder in (Path(sys.prefix), DATA_DIR):
@@ -90,8 +100,8 @@ class LocalRunner:
         log = self._dir(pid, META); log.mkdir(exist_ok=True)
         with open(log / "log", "wb") as out:
             self.procs[pid] = subprocess.Popen(
-                ["sh", "-c", script, sys.executable, str(req) if req.is_file() else "", str(main)],
-                cwd=str(main.parent), env=env, stdout=out, stderr=subprocess.STDOUT,
+                ["sh", "-c", script, sys.executable, str(req) if req.is_file() else "", *run],
+                cwd=str(cwd), env=env, stdout=out, stderr=subprocess.STDOUT,
                 start_new_session=True, **kw)
         self.started.pop(pid, None)
         return {"status": "deploying"}

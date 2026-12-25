@@ -70,13 +70,19 @@ def home_kb(uid=None):
 
 
 def bottom_kb():
+    def k(text, style):
+        return K(text, api_kwargs={"style": style})
     return ReplyKeyboardMarkup(
         [
-            [K("🚀 Host Project"), K("📂 My Projects")],
-            [K("📊 Dashboard"), K("💎 Premium")],
-            [K("🌈 Menu"), K("🆘 Support")],
+            [k("🚀 Host Project", "success")],
+            [k("📂 My Projects", "primary"), k("📊 Dashboard", "primary")],
+            [k("🌈 Mini App", "success"), k("⚙️ Variables", "primary")],
+            [k("💎 Premium", "success"), k("📖 Guide", "primary")],
+            [k("🩺 Server Check", "primary"), k("✨ Menu", "success")],
+            [k("🆘 Support", "danger")],
         ],
         resize_keyboard=True,
+        is_persistent=True,
     )
 
 
@@ -431,8 +437,12 @@ async def command(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
     if name == "start":
         video = core.db.setting("welcome_video")
+        sticker = core.db.setting("sticker")
+        if sticker:
+            await update.message.reply_sticker(sticker)
         if video:
-            await update.message.reply_video(video, reply_markup=bottom_kb())
+            await update.message.reply_video(video)
+        await update.message.reply_text("💎✨ नीचे premium buttons तैयार हैं 👇", reply_markup=bottom_kb())
         return await show("home", uid, update.message, ctx.bot, ctx)
 
     if name == "broadcast":
@@ -538,6 +548,12 @@ async def text_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         except Exception as e:
             return await m.reply_text(f"❌ {e}")
 
+    if "Mini App" in t or ui.small_caps("Mini App") in t:
+        if not config.MINI_APP_URL:
+            return await m.reply_text("Mini App के लिए HTTPS URL (MINI_APP_URL) चाहिए।")
+        return await m.reply_text("🌈 Mini App खोलें 👇", reply_markup=M([[B(
+            "🚀 Open Mini App", web_app=WebAppInfo(config.MINI_APP_URL), api_kwargs={"style": "success"})]]))
+
     mapping = {
         "Host Project": "upload",
         "My Projects": "projects",
@@ -545,6 +561,8 @@ async def text_handler(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         "Premium": "premium",
         "Guide": "guide",
         "Menu": "home",
+        "Variables": "envmenu",
+        "Server Check": "health",
     }
     for key, act in mapping.items():
         if key in t or ui.small_caps(key) in t:
@@ -664,7 +682,7 @@ async def callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if action == "open":
             p = core.db.get_project(pid)
             if not p or p["user_id"] != uid:
-                raise ValueError("Project नहीं मिला।")
+                raise ValueError("Project नहीं मिला। यह पुराना button है या server का data reset हुआ है। My Projects खोलें या दोबारा upload करें।")
             # refresh status
             try:
                 live = await asyncio.to_thread(
@@ -690,7 +708,7 @@ async def callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if action == "status":
             p = core.db.get_project(pid)
             if not p or p["user_id"] != uid:
-                raise ValueError("Project नहीं मिला।")
+                raise ValueError("Project नहीं मिला। यह पुराना button है या server का data reset हुआ है। My Projects खोलें या दोबारा upload करें।")
             try:
                 live = await asyncio.to_thread(
                     lambda: core.runner.status(uid, pid).get("status", "unknown")
@@ -739,7 +757,7 @@ async def callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
         out = await asyncio.to_thread(core.control, uid, pid, action)
         if action == "logs":
-            out = f"📋 <b>LIVE LOGS</b>\n\n<code>{html.escape((out or 'No logs yet.')[-3000:])}</code>"
+            out = f"📋 <b>LIVE LOGS</b>\n\n<pre>{html.escape((out or 'No logs yet.')[-3000:])}</pre>"
             await q.message.reply_text(out, reply_markup=project_kb(pid), parse_mode="HTML")
         elif action == "delete":
             await q.message.reply_text("🗑 Project deleted successfully.", parse_mode="HTML")
@@ -778,7 +796,8 @@ def build_application():
             command,
         )
     )
-    import features, extras
+    import features, extras, wizard
+    wizard.register(app)
     features.register(app)
     extras.register(app)  # sirf owner commands (/users, /backup)
     app.add_handler(CallbackQueryHandler(callback))
